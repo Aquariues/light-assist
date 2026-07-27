@@ -9,7 +9,9 @@ Each section is an interactive data table. The exported file can search task
 names, filter by one or more boards and lists, and sort by any column without a
 server or internet connection. Trello labels appear as color-coded badges in
 both tables. Board and list filters open as checkbox dropdowns, allowing
-several values to remain selected at once.
+several values to remain selected at once. Each table also has recent-date
+filters for the last 3, 7, or 30 days. Assigned tasks use their last-activity
+date, while mentions use their notification date.
 
 It uses only Python's standard library and does not send data anywhere except
 to Trello's API.

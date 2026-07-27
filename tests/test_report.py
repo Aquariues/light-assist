@@ -238,7 +238,15 @@ class ReportTests(unittest.TestCase):
         self.assertIn("<th scope=\"col\"><button data-sort-column=\"0\"", html)
 
     def test_html_adds_search_and_filters_to_each_table(self) -> None:
-        card = CardItem("1", "Build report", "#", "Work", "Doing", None, None)
+        card = CardItem(
+            "1",
+            "Build report",
+            "#",
+            "Work",
+            "Doing",
+            None,
+            "2026-07-26T07:30:00.000Z",
+        )
         mention = MentionItem(
             "m1",
             card,
@@ -263,17 +271,28 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(html.count('data-role="search" type="search"'), 2)
         self.assertEqual(html.count('class="multi-filter" data-role="board"'), 2)
         self.assertEqual(html.count('class="multi-filter" data-role="list"'), 2)
+        self.assertEqual(html.count('<select id="'), 2)
         self.assertIn('placeholder="Type a task name…"', html)
+        self.assertIn(">Last 3 days</option>", html)
+        self.assertIn(">Last 7 days</option>", html)
+        self.assertIn(">Last 30 days</option>", html)
+        self.assertIn(">Last activity\n          <select", html)
+        self.assertIn(">Mention date\n          <select", html)
         self.assertEqual(html.count('data-role="multi-menu"\n'), 4)
         self.assertEqual(html.count('data-role="multi-trigger" type="button"'), 4)
         self.assertGreaterEqual(html.count('type="checkbox"'), 4)
         self.assertIn('input[type="checkbox"]:checked', html)
         self.assertIn("selectedBoards.has(row.dataset.board)", html)
         self.assertIn("selectedLists.has(row.dataset.list)", html)
+        self.assertIn('data-date="2026-07-26T07:30:00.000Z"', html)
+        self.assertIn('data-date="2026-07-27T08:00:00.000Z"', html)
+        self.assertIn("Date.parse(row.dataset.date)", html)
+        self.assertIn("Date.now() - recentDays * 24 * 60 * 60 * 1000", html)
+        self.assertIn("Number.isFinite(rowDate) && rowDate >= cutoff", html)
         self.assertIn("checkbox.checked = false", html)
         self.assertIn("menu.hidden = !opening", html)
         self.assertIn('event.key === "Escape"', html)
-        self.assertNotIn("<select", html)
+        self.assertNotIn("<select multiple", html)
         self.assertIn('row.hidden = !matches', html)
         self.assertIn('data-sort-column="7"', html)
 
