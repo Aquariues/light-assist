@@ -8,3 +8,24 @@ venv/
 build/
 dist/
 report.html
+
+# Local AI assistant configuration and instructions
+/gitworkflow
+/AGENTS.md
+/CLAUDE.md
+/GEMINI.md
+/.ai/
+/.aider*
+/.claude/
+/.cline/
+/.codex/
+/.continue/
+/.copilot/
+/.cursor/
+/.gemini/
+/.roo/
+/.windsurf/
+/.github/agents/
+/.github/copilot-instructions.md
+/.github/instructions/
+/.github/prompts/
