@@ -183,8 +183,10 @@ class ReportTests(unittest.TestCase):
 
         html = render_html(data)
 
-        self.assertIn("--accent:#007f83", html)
-        self.assertIn("--accent:#5eead4", html)
+        self.assertIn("--accent:#0284c7", html)
+        self.assertIn("--accent-cyan:#06b6d4", html)
+        self.assertIn("--accent:#38bdf8", html)
+        self.assertIn("--accent-cyan:#22d3ee", html)
         self.assertIn("a:focus-visible", html)
         self.assertIn("prefers-reduced-motion:reduce", html)
 

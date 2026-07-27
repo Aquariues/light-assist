@@ -195,13 +195,13 @@ def render_html(data: ReportData) -> str:
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Trello report for {escape(identity)}</title>
   <style>
-    :root {{ color-scheme:light dark; --bg:#effcfb; --panel:#ffffff;
-      --text:#073b4c; --muted:#4b6f73; --accent:#007f83; --accent-strong:#00676b;
-      --border:#b8e4e0; --unread:#d9f8f4; --wash:#ccfbf1;
-      --shadow:0 12px 32px rgba(0,103,107,.09); }}
-    @media (prefers-color-scheme:dark) {{ :root {{ --bg:#061a1f; --panel:#0d282e;
-      --text:#dcfaf7; --muted:#91b9ba; --accent:#5eead4; --accent-strong:#99f6e4;
-      --border:#1e5053; --unread:#103b3d; --wash:#123f42;
+    :root {{ color-scheme:light dark; --bg:#effaff; --panel:#ffffff;
+      --text:#082f49; --muted:#4a6778; --accent:#0284c7; --accent-cyan:#06b6d4;
+      --accent-strong:#0369a1; --border:#bae6fd; --unread:#e0f2fe; --wash:#cffafe;
+      --shadow:0 12px 32px rgba(2,132,199,.1); }}
+    @media (prefers-color-scheme:dark) {{ :root {{ --bg:#061722; --panel:#0b2533;
+      --text:#e0f2fe; --muted:#93b7ca; --accent:#38bdf8; --accent-cyan:#22d3ee;
+      --accent-strong:#7dd3fc; --border:#164e63; --unread:#0c3548; --wash:#083344;
       --shadow:0 16px 38px rgba(0,0,0,.25); }} }}
     * {{ box-sizing:border-box }} body {{ margin:0; color:var(--text);
       background:radial-gradient(circle at 10% 0,var(--wash),transparent 34rem),var(--bg);
@@ -210,7 +210,7 @@ def render_html(data: ReportData) -> str:
       margin-bottom:36px; padding:28px; border:1px solid var(--border); border-radius:20px;
       background:linear-gradient(135deg,var(--panel),var(--unread)); box-shadow:var(--shadow) }}
     header::after {{ content:""; position:absolute; width:180px; height:180px; right:-60px;
-      top:-90px; border:28px solid var(--accent); border-radius:50%; opacity:.1 }}
+      top:-90px; border:28px solid var(--accent-cyan); border-radius:50%; opacity:.14 }}
     h1 {{ position:relative; margin:0 0 6px; font-size:clamp(30px,5vw,46px);
       letter-spacing:-.035em }} h2 {{ margin:0 0 16px; font-size:21px }}
     h3 {{ margin:6px 0 12px; font-size:17px; line-height:1.35 }}
