@@ -8,6 +8,7 @@ venv/
 build/
 dist/
 report.html
+/reports/
 
 # Local AI assistant configuration and instructions
 /gitworkflow

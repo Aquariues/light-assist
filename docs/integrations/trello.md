@@ -76,16 +76,19 @@ set +a
 Generate the report:
 
 ```bash
-light-assist report --output report.html
+light-assist report
 ```
 
 A successful result looks similar to:
 
 ```text
-Wrote report.html (4 unfinished assigned, 2 mentions)
+Wrote reports/2026-07-27.html (4 unfinished assigned, 2 mentions)
 ```
 
-Open `report.html` in a browser. The actual counts depend on your Trello data.
+Open the dated HTML file in `reports/` in a browser. The directory is created
+automatically and ignored by Git because reports can contain private Trello
+data. Use `--output PATH` if you need a different destination. The actual
+counts depend on your Trello data.
 
 To test authentication without writing a report, make this read-only request:
 

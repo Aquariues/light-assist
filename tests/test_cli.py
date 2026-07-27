@@ -3,8 +3,10 @@ from __future__ import annotations
 import contextlib
 import io
 import unittest
+from datetime import datetime, timezone
+from pathlib import Path
 
-from light_assist.cli import main
+from light_assist.cli import _default_report_output, build_parser, main
 
 
 class CliTests(unittest.TestCase):
@@ -30,6 +32,16 @@ class CliTests(unittest.TestCase):
             )
         self.assertEqual(result, 2)
         self.assertIn("--mentions-days", errors.getvalue())
+
+    def test_report_defaults_to_dated_file_in_reports_directory(self) -> None:
+        generated_at = datetime(2026, 7, 27, 14, 30, tzinfo=timezone.utc)
+
+        self.assertEqual(
+            _default_report_output(generated_at),
+            Path("reports/2026-07-27.html"),
+        )
+        args = build_parser().parse_args(["report"])
+        self.assertIsNone(args.output)
 
 
 if __name__ == "__main__":

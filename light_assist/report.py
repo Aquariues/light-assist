@@ -168,16 +168,23 @@ def _date(value: str | None) -> str:
         return value
 
 
-def _select_options(values: list[str], all_label: str) -> str:
+def _filter_values(values: list[str]) -> list[str]:
     unique: dict[str, str] = {}
     for value in values:
         unique.setdefault(value.casefold(), value)
-    options = [f'<option value="">{escape(all_label)}</option>']
-    options.extend(
-        f'<option value="{escape(value, quote=True)}">{escape(value)}</option>'
-        for value in sorted(unique.values(), key=str.casefold)
+    return sorted(unique.values(), key=str.casefold)
+
+
+def _checkbox_options(values: list[str], prefix: str, kind: str) -> str:
+    return "".join(
+        f"""
+            <label class="multi-option" for="{prefix}-{kind}-{index}">
+              <input id="{prefix}-{kind}-{index}" type="checkbox"
+                value="{escape(value, quote=True)}">
+              <span>{escape(value)}</span>
+            </label>"""
+        for index, value in enumerate(_filter_values(values))
     )
-    return "".join(options)
 
 
 def _filter_controls(
@@ -186,6 +193,7 @@ def _filter_controls(
     lists: list[str],
     total: int,
     item_label: str,
+    date_label: str,
 ) -> str:
     return f"""
       <div class="filters" aria-label="{escape(item_label.title())} filters">
@@ -193,14 +201,44 @@ def _filter_controls(
           <input id="{prefix}-search" data-role="search" type="search"
             placeholder="Type a task name…" autocomplete="off">
         </label>
-        <label for="{prefix}-board">Board
-          <select id="{prefix}-board" data-role="board">
-            {_select_options(boards, "All boards")}
-          </select>
-        </label>
-        <label for="{prefix}-list">List
-          <select id="{prefix}-list" data-role="list">
-            {_select_options(lists, "All lists")}
+        <div class="filter-field">
+          <span class="filter-label" id="{prefix}-board-label">Board</span>
+          <div class="multi-filter" data-role="board" data-all-label="All boards"
+            data-singular="board" data-plural="boards">
+            <button class="multi-trigger" data-role="multi-trigger" type="button"
+              aria-expanded="false" aria-controls="{prefix}-board-menu"
+              aria-labelledby="{prefix}-board-label {prefix}-board-text">
+              <span id="{prefix}-board-text" data-role="multi-text">All boards</span>
+              <span class="chevron" aria-hidden="true">▾</span>
+            </button>
+            <div class="multi-menu" id="{prefix}-board-menu" data-role="multi-menu"
+              role="group" aria-labelledby="{prefix}-board-label" hidden>
+              {_checkbox_options(boards, prefix, "board")}
+            </div>
+          </div>
+        </div>
+        <div class="filter-field">
+          <span class="filter-label" id="{prefix}-list-label">List</span>
+          <div class="multi-filter" data-role="list" data-all-label="All lists"
+            data-singular="list" data-plural="lists">
+            <button class="multi-trigger" data-role="multi-trigger" type="button"
+              aria-expanded="false" aria-controls="{prefix}-list-menu"
+              aria-labelledby="{prefix}-list-label {prefix}-list-text">
+              <span id="{prefix}-list-text" data-role="multi-text">All lists</span>
+              <span class="chevron" aria-hidden="true">▾</span>
+            </button>
+            <div class="multi-menu" id="{prefix}-list-menu" data-role="multi-menu"
+              role="group" aria-labelledby="{prefix}-list-label" hidden>
+              {_checkbox_options(lists, prefix, "list")}
+            </div>
+          </div>
+        </div>
+        <label class="date-field" for="{prefix}-date-range">{escape(date_label)}
+          <select id="{prefix}-date-range" data-role="date-range">
+            <option value="">All dates</option>
+            <option value="3">Last 3 days</option>
+            <option value="7">Last 7 days</option>
+            <option value="30">Last 30 days</option>
           </select>
         </label>
         <button class="reset" data-role="reset" type="button">Reset</button>
@@ -253,7 +291,8 @@ def _assigned_table(items: list[CardItem]) -> str:
             f"""
             <tr{row_class} data-board="{escape(item.board, quote=True)}"
               data-list="{escape(item.list_name, quote=True)}"
-              data-task="{escape(item.name, quote=True)}">
+              data-task="{escape(item.name, quote=True)}"
+              data-date="{escape(item.last_activity or '', quote=True)}">
               <td data-sort-value="{escape(item.board, quote=True)}">{escape(item.board)}</td>
               <td data-sort-value="{escape(item.list_name, quote=True)}">{escape(item.list_name)}</td>
               <td class="task" data-sort-value="{escape(item.name, quote=True)}">
@@ -275,6 +314,7 @@ def _assigned_table(items: list[CardItem]) -> str:
         [item.list_name for item in items],
         len(items),
         "tasks",
+        "Last activity",
     )
     return f"""
     <div class="table-card" data-table="assigned" data-item-label="tasks">
@@ -315,7 +355,8 @@ def _mention_table(items: list[MentionItem]) -> str:
             f"""
             <tr{row_class} data-board="{escape(card.board, quote=True)}"
               data-list="{escape(card.list_name, quote=True)}"
-              data-task="{escape(card.name, quote=True)}">
+              data-task="{escape(card.name, quote=True)}"
+              data-date="{escape(item.date or '', quote=True)}">
               <td data-sort-value="{escape(card.board, quote=True)}">{escape(card.board)}</td>
               <td data-sort-value="{escape(card.list_name, quote=True)}">{escape(card.list_name)}</td>
               <td class="task" data-sort-value="{escape(card.name, quote=True)}">
@@ -337,6 +378,7 @@ def _mention_table(items: list[MentionItem]) -> str:
         [item.card.list_name for item in items],
         len(items),
         "mentions",
+        "Mention date",
     )
     return f"""
     <div class="table-card" data-table="mentions" data-item-label="mentions">
@@ -411,14 +453,39 @@ REPORT_STYLES = """
     }
     .filters {
       display:grid; grid-template-columns:minmax(240px,2fr) minmax(150px,1fr)
-        minmax(150px,1fr) auto auto; align-items:end; gap:.75rem; margin-bottom:1rem;
+        minmax(150px,1fr) minmax(145px,1fr) auto auto;
+      align-items:end; gap:.75rem; margin-bottom:1rem;
     }
-    .filters label { color:var(--muted); font-size:.8rem; font-weight:600 }
-    .filters input,.filters select,.filters button {
+    .filters>.search-field,.filters>.date-field,.filter-label {
+      color:var(--muted); font-size:.8rem; font-weight:600;
+    }
+    .filters input[type="search"],.filters select,.filters button {
       width:100%; min-height:40px; margin-top:.25rem; padding:.5rem .65rem;
       border:1px solid var(--border); border-radius:7px; color:var(--text);
       background:var(--card); font:inherit;
     }
+    .multi-filter { position:relative; margin-top:.25rem }
+    .filters .multi-trigger {
+      display:flex; align-items:center; justify-content:space-between; gap:.5rem;
+      margin-top:0; text-align:left; cursor:pointer;
+    }
+    .multi-trigger[aria-expanded="true"] { border-color:var(--accent) }
+    .chevron { color:var(--muted); transition:transform .15s ease }
+    .multi-trigger[aria-expanded="true"] .chevron { transform:rotate(180deg) }
+    .multi-menu {
+      position:absolute; z-index:20; top:calc(100% + .3rem); left:0;
+      width:max(100%,230px); max-height:260px; padding:.35rem;
+      overflow-y:auto; border:1px solid var(--border); border-radius:8px;
+      background:var(--card); box-shadow:0 10px 28px rgba(12,35,64,.18);
+    }
+    .multi-menu[hidden] { display:none }
+    .multi-option {
+      display:flex; align-items:center; gap:.55rem; padding:.45rem .5rem;
+      border-radius:5px; color:var(--text); font-size:.86rem; font-weight:400;
+      cursor:pointer;
+    }
+    .multi-option:hover { background:var(--hover) }
+    .multi-option input { width:1rem; height:1rem; margin:0; accent-color:var(--accent) }
     .filters .reset {
       width:auto; color:#fff; border-color:var(--accent); background:var(--accent);
       cursor:pointer;
@@ -492,19 +559,80 @@ document.querySelectorAll("[data-table]").forEach((panel) => {
   const search = panel.querySelector('[data-role="search"]');
   const board = panel.querySelector('[data-role="board"]');
   const list = panel.querySelector('[data-role="list"]');
+  const dateRange = panel.querySelector('[data-role="date-range"]');
   const reset = panel.querySelector('[data-role="reset"]');
   const count = panel.querySelector('[data-role="count"]');
   const label = panel.dataset.itemLabel;
 
+  const selectedValues = (control) =>
+    new Set(
+      Array.from(
+        control.querySelectorAll('input[type="checkbox"]:checked'),
+        (input) => input.value,
+      ),
+    );
+
+  const setupMultiFilter = (control) => {
+    const trigger = control.querySelector('[data-role="multi-trigger"]');
+    const menu = control.querySelector('[data-role="multi-menu"]');
+    const text = control.querySelector('[data-role="multi-text"]');
+    const checkboxes = Array.from(control.querySelectorAll('input[type="checkbox"]'));
+
+    const updateText = () => {
+      const checked = checkboxes.filter((checkbox) => checkbox.checked);
+      if (!checked.length) text.textContent = control.dataset.allLabel;
+      else if (checked.length === 1) text.textContent = checked[0].value;
+      else text.textContent = `${checked.length} ${control.dataset.plural} selected`;
+    };
+    const close = () => {
+      menu.hidden = true;
+      trigger.setAttribute("aria-expanded", "false");
+    };
+    const clear = () => {
+      checkboxes.forEach((checkbox) => (checkbox.checked = false));
+      updateText();
+      close();
+    };
+
+    trigger.addEventListener("click", () => {
+      const opening = menu.hidden;
+      menu.hidden = !opening;
+      trigger.setAttribute("aria-expanded", String(opening));
+    });
+    control.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !menu.hidden) {
+        close();
+        trigger.focus();
+      }
+    });
+    document.addEventListener("click", (event) => {
+      if (!control.contains(event.target)) close();
+    });
+
+    updateText();
+    return { clear, updateText };
+  };
+
+  const boardDropdown = setupMultiFilter(board);
+  const listDropdown = setupMultiFilter(list);
+
   const applyFilters = () => {
     const query = search.value.trim().toLocaleLowerCase();
+    const selectedBoards = selectedValues(board);
+    const selectedLists = selectedValues(list);
+    const recentDays = Number(dateRange.value);
+    const cutoff = recentDays
+      ? Date.now() - recentDays * 24 * 60 * 60 * 1000
+      : 0;
     let shown = 0;
     let previousGroup = "";
     rows.forEach((row) => {
+      const rowDate = Date.parse(row.dataset.date);
       const matches =
         (!query || row.dataset.task.toLocaleLowerCase().includes(query)) &&
-        (!board.value || row.dataset.board === board.value) &&
-        (!list.value || row.dataset.list === list.value);
+        (!selectedBoards.size || selectedBoards.has(row.dataset.board)) &&
+        (!selectedLists.size || selectedLists.has(row.dataset.list)) &&
+        (!recentDays || (Number.isFinite(rowDate) && rowDate >= cutoff));
       row.hidden = !matches;
       row.classList.remove("group-start");
       if (matches) {
@@ -518,12 +646,20 @@ document.querySelectorAll("[data-table]").forEach((panel) => {
   };
 
   search.addEventListener("input", applyFilters);
-  board.addEventListener("change", applyFilters);
-  list.addEventListener("change", applyFilters);
+  board.addEventListener("change", () => {
+    boardDropdown.updateText();
+    applyFilters();
+  });
+  list.addEventListener("change", () => {
+    listDropdown.updateText();
+    applyFilters();
+  });
+  dateRange.addEventListener("change", applyFilters);
   reset.addEventListener("click", () => {
     search.value = "";
-    board.value = "";
-    list.value = "";
+    boardDropdown.clear();
+    listDropdown.clear();
+    dateRange.value = "";
     applyFilters();
     search.focus();
   });
@@ -575,8 +711,8 @@ def render_html(data: ReportData) -> str:
       ({escape(identity)}) · Generated: <strong>{generated}</strong></p>
   </header>
   <div class="callout">
-    Search by task name, filter by board and list, or click a column header to sort.
-    The report is standalone and works offline.
+    Search by task name, filter by board, list, and recent date, or click a column
+    header to sort. The report is standalone and works offline.
   </div>
   <div class="summary-grid">
     <div class="stat"><div class="stat-label">Assigned · not done</div>
