@@ -190,6 +190,30 @@ class ReportTests(unittest.TestCase):
         self.assertIn("a:focus-visible", html)
         self.assertIn("prefers-reduced-motion:reduce", html)
 
+    def test_html_groups_tasks_by_board_and_list(self) -> None:
+        cards = [
+            CardItem("1", "Plan", "#", "Alpha", "Backlog", None, None),
+            CardItem("2", "Build", "#", "Alpha", "Doing", None, None),
+            CardItem("3", "Ship", "#", "Zulu", "Doing", None, None),
+        ]
+        data = ReportData(
+            "Alice",
+            "alice",
+            datetime(2026, 7, 27, tzinfo=timezone.utc),
+            cards,
+            [],
+        )
+
+        html = render_html(data)
+
+        self.assertEqual(html.count('class="board-group"'), 2)
+        self.assertEqual(html.count(">Alpha</h3>"), 1)
+        self.assertEqual(html.count(">Zulu</h3>"), 1)
+        self.assertLess(html.index(">Alpha</h3>"), html.index(">Backlog</h4>"))
+        self.assertLess(html.index(">Backlog</h4>"), html.index(">Doing</h4>"))
+        self.assertLess(html.index(">Doing</h4>"), html.index(">Zulu</h3>"))
+        self.assertIn('<span class="group-count">2 cards</span>', html)
+
     def test_write_report_creates_parent_directories(self) -> None:
         data = collect_report(
             FakeClient(),

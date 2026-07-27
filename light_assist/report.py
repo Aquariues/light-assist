@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from html import escape
+from itertools import groupby
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from .trello import TrelloClient
 
@@ -41,6 +43,9 @@ class ReportData:
     generated_at: datetime
     assigned: list[CardItem]
     mentions: list[MentionItem]
+
+
+ReportItem = TypeVar("ReportItem")
 
 
 def _card_item(
@@ -152,36 +157,99 @@ def _date(value: str | None) -> str:
         return value
 
 
-def _assigned_cards(items: list[CardItem]) -> str:
-    if not items:
-        return '<div class="empty">No unfinished assigned cards found.</div>'
-    return "".join(
+def _assigned_card(item: CardItem) -> str:
+    return (
         f"""
         <article class="card">
-          <div class="meta">{escape(item.board)} · {escape(item.list_name)}</div>
-          <h3><a href="{escape(item.url, quote=True)}">{escape(item.name)}</a></h3>
+          <h5><a href="{escape(item.url, quote=True)}">{escape(item.name)}</a></h5>
           <div class="facts"><span>Due: {_date(item.due)}</span>
           <span>Activity: {_date(item.last_activity)}</span></div>
         </article>"""
-        for item in items
     )
 
 
-def _mention_cards(items: list[MentionItem]) -> str:
-    if not items:
-        return '<div class="empty">No mentions found in this period.</div>'
-    return "".join(
+def _mention_card(item: MentionItem) -> str:
+    return (
         f"""
         <article class="card{' unread' if item.unread else ''}">
-          <div class="meta">{escape(item.card.board)} · {escape(item.card.list_name)}
-            {'<span class="badge">Unread</span>' if item.unread else ''}
-          </div>
-          <h3><a href="{escape(item.card.url, quote=True)}">{escape(item.card.name)}</a></h3>
+          {'<span class="badge">Unread</span>' if item.unread else ''}
+          <h5><a href="{escape(item.card.url, quote=True)}">{escape(item.card.name)}</a></h5>
           <p>{escape(item.text) if item.text else '<em>Mentioned on this card</em>'}</p>
           <div class="facts"><span>By: {escape(item.author)}</span>
           <span>{_date(item.date)}</span></div>
         </article>"""
-        for item in items
+    )
+
+
+def _grouped_cards(
+    items: list[ReportItem],
+    *,
+    card_for: Callable[[ReportItem], CardItem],
+    render_item: Callable[[ReportItem], str],
+    prefix: str,
+    empty_message: str,
+    item_labels: tuple[str, str],
+) -> str:
+    if not items:
+        return f'<div class="empty">{escape(empty_message)}</div>'
+
+    board_groups = []
+    grouped_boards = groupby(items, key=lambda item: card_for(item).board.casefold())
+    for board_index, (_, board_iterator) in enumerate(grouped_boards):
+        board_items = list(board_iterator)
+        board_name = card_for(board_items[0]).board
+        board_id = f"{prefix}-board-{board_index}"
+        list_groups = []
+        grouped_lists = groupby(
+            board_items, key=lambda item: card_for(item).list_name.casefold()
+        )
+        for list_index, (_, list_iterator) in enumerate(grouped_lists):
+            list_items = list(list_iterator)
+            list_name = card_for(list_items[0]).list_name
+            list_id = f"{board_id}-list-{list_index}"
+            list_groups.append(
+                f"""
+          <div class="list-group" aria-labelledby="{list_id}">
+            <div class="list-title">
+              <h4 id="{list_id}">{escape(list_name)}</h4>
+              <span class="group-count">{len(list_items)}</span>
+            </div>
+            <div class="grid">{''.join(render_item(item) for item in list_items)}</div>
+          </div>"""
+            )
+        item_label = item_labels[0] if len(board_items) == 1 else item_labels[1]
+        board_groups.append(
+            f"""
+        <section class="board-group" aria-labelledby="{board_id}">
+          <div class="board-title">
+            <h3 id="{board_id}">{escape(board_name)}</h3>
+            <span class="group-count">{len(board_items)} {item_label}</span>
+          </div>
+          {''.join(list_groups)}
+        </section>"""
+        )
+    return f'<div class="groups">{"".join(board_groups)}</div>'
+
+
+def _assigned_cards(items: list[CardItem]) -> str:
+    return _grouped_cards(
+        items,
+        card_for=lambda item: item,
+        render_item=_assigned_card,
+        prefix="assigned",
+        empty_message="No unfinished assigned cards found.",
+        item_labels=("card", "cards"),
+    )
+
+
+def _mention_cards(items: list[MentionItem]) -> str:
+    return _grouped_cards(
+        items,
+        card_for=lambda item: item.card,
+        render_item=_mention_card,
+        prefix="mentions",
+        empty_message="No mentions found in this period.",
+        item_labels=("mention", "mentions"),
     )
 
 
@@ -213,7 +281,9 @@ def render_html(data: ReportData) -> str:
       top:-90px; border:28px solid var(--accent-cyan); border-radius:50%; opacity:.14 }}
     h1 {{ position:relative; margin:0 0 6px; font-size:clamp(30px,5vw,46px);
       letter-spacing:-.035em }} h2 {{ margin:0 0 16px; font-size:21px }}
-    h3 {{ margin:6px 0 12px; font-size:17px; line-height:1.35 }}
+    h3,h4,h5 {{ line-height:1.35 }} h3 {{ margin:0; font-size:20px }}
+    h4 {{ margin:0; color:var(--accent-strong); font-size:13px; text-transform:uppercase;
+      letter-spacing:.055em }} h5 {{ margin:2px 0 12px; font-size:17px }}
     a {{ color:var(--accent); text-decoration:none }} a:hover {{ color:var(--accent-strong);
       text-decoration:underline }} a:focus-visible {{ outline:3px solid var(--accent);
       outline-offset:3px; border-radius:3px }} .sub,.meta,.facts {{ color:var(--muted) }}
@@ -221,16 +291,25 @@ def render_html(data: ReportData) -> str:
     .count {{ min-width:128px; padding:13px 17px; border:1px solid var(--border);
       border-top:3px solid var(--accent); border-radius:12px; background:var(--panel) }}
     .count strong {{ display:block; color:var(--accent-strong); font-size:24px;
-      line-height:1.15 }} section {{ margin-top:38px }} .grid {{ display:grid;
+      line-height:1.15 }} main>section {{ margin-top:38px }} .groups {{ display:grid;
+      gap:22px }} .board-group {{ margin:0; padding:20px; border:1px solid var(--border);
+      border-left:4px solid var(--accent); border-radius:16px;
+      background:linear-gradient(135deg,var(--panel),var(--unread)) }}
+    .board-title,.list-title {{ display:flex; align-items:center;
+      justify-content:space-between; gap:12px }} .board-title {{ margin-bottom:17px }}
+    .list-title {{ margin-bottom:10px }} .list-group+.list-group {{ margin-top:20px;
+      padding-top:18px; border-top:1px solid var(--border) }} .group-count {{
+      flex:none; padding:2px 9px; border:1px solid var(--border); border-radius:999px;
+      color:var(--muted); background:var(--panel); font-size:11px; font-weight:700 }}
+    .grid {{ display:grid;
       grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); gap:14px }}
     .card,.empty {{ background:var(--panel); border:1px solid var(--border);
       border-radius:14px; padding:17px; overflow-wrap:anywhere; box-shadow:var(--shadow) }}
     .card {{ transition:transform .16s ease,border-color .16s ease }}
     .card:hover {{ transform:translateY(-2px); border-color:var(--accent) }}
     .card.unread {{ background:var(--unread); border-color:var(--accent) }}
-    .meta {{ color:var(--accent-strong); font-size:12px; font-weight:700;
-      text-transform:uppercase; letter-spacing:.055em }} .facts {{ display:flex;
-      flex-wrap:wrap; justify-content:space-between; gap:8px; font-size:13px }}
+    .facts {{ display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px;
+      color:var(--muted); font-size:13px }}
     .badge {{ float:right; border:1px solid var(--accent); border-radius:999px;
       padding:1px 8px; color:var(--accent-strong); background:var(--panel); font-size:10px }}
     p {{ margin:6px 0 12px }} @media (prefers-reduced-motion:reduce) {{
