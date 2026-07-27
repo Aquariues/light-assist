@@ -1,0 +1,121 @@
+from __future__ import annotations
+
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+from light_assist.report import CardItem, ReportData, collect_report, render_html, write_report
+
+
+class FakeClient:
+    def member(self):
+        return {"id": "me", "username": "alice", "fullName": "Alice Example"}
+
+    def boards_with_lists(self):
+        return [
+            {
+                "id": "b1",
+                "name": "Work",
+                "lists": [
+                    {"id": "todo", "name": "To do"},
+                    {"id": "doing", "name": "Doing"},
+                    {"id": "done", "name": "Done"},
+                ],
+            }
+        ]
+
+    def assigned_cards(self):
+        return [
+            {
+                "id": "open",
+                "name": "Build <report>",
+                "url": "https://trello.example/open",
+                "idBoard": "b1",
+                "idList": "doing",
+                "closed": False,
+                "dueComplete": False,
+                "due": "2026-08-01T12:00:00.000Z",
+            },
+            {
+                "id": "done",
+                "name": "Already done",
+                "url": "https://trello.example/done",
+                "idBoard": "b1",
+                "idList": "done",
+                "closed": False,
+                "dueComplete": False,
+            },
+            {
+                "id": "checked",
+                "name": "Due marked complete",
+                "url": "https://trello.example/checked",
+                "idBoard": "b1",
+                "idList": "doing",
+                "closed": False,
+                "dueComplete": True,
+            },
+        ]
+
+    def mention_notifications(self, **_kwargs):
+        return [
+            {
+                "id": "n1",
+                "type": "mentionedInComment",
+                "date": "2026-07-27T08:00:00.000Z",
+                "unread": True,
+                "data": {"card": {"id": "mentioned"}, "text": "@alice please review"},
+                "memberCreator": {"fullName": "Bob"},
+            }
+        ]
+
+    def card(self, card_id):
+        return {
+            "id": card_id,
+            "name": "Review report",
+            "url": "https://trello.example/mentioned",
+            "board": {"id": "b1", "name": "Work"},
+            "list": {"id": "todo", "name": "To do"},
+            "closed": False,
+            "dueComplete": False,
+        }
+
+
+class ReportTests(unittest.TestCase):
+    def test_collect_excludes_done_cards_and_includes_mentions(self) -> None:
+        data = collect_report(
+            FakeClient(),
+            done_list_pattern=r"\bdone\b",
+            mentions_days=30,
+            mentions_read="all",
+            mention_limit=100,
+        )
+        self.assertEqual([item.id for item in data.assigned], ["open"])
+        self.assertEqual(data.mentions[0].card.id, "mentioned")
+        self.assertTrue(data.mentions[0].unread)
+
+    def test_html_escapes_card_content(self) -> None:
+        card = CardItem("1", "<script>", 'https://example.test/?x="', "Board", "List", None, None)
+        data = ReportData("Alice", "alice", datetime(2026, 7, 27, tzinfo=timezone.utc), [card], [])
+        html = render_html(data)
+        self.assertNotIn("<script>", html)
+        self.assertIn("&lt;script&gt;", html)
+        self.assertIn("&quot;", html)
+
+    def test_write_report_creates_parent_directories(self) -> None:
+        data = collect_report(
+            FakeClient(),
+            done_list_pattern=r"\bdone\b",
+            mentions_days=30,
+            mentions_read="all",
+            mention_limit=100,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "nested" / "report.html"
+            write_report(data, target)
+            self.assertTrue(target.exists())
+            self.assertIn("Alice Example", target.read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()
