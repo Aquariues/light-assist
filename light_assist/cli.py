@@ -6,6 +6,7 @@ import argparse
 import os
 import re
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from . import __version__
@@ -13,6 +14,11 @@ from .report import collect_report, write_report
 from .trello import TrelloClient, TrelloError
 
 DEFAULT_DONE_PATTERN = r"\b(done|complete|completed|closed|archive|archived)\b"
+DEFAULT_REPORT_DIR = Path("reports")
+
+
+def _default_report_output(generated_at: datetime) -> Path:
+    return DEFAULT_REPORT_DIR / f"{generated_at:%Y-%m-%d}.html"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -34,8 +40,8 @@ def build_parser() -> argparse.ArgumentParser:
         "-o",
         "--output",
         type=Path,
-        default=Path("report.html"),
-        help="HTML output path (default: %(default)s)",
+        default=None,
+        help="HTML output path (default: reports/YYYY-MM-DD.html)",
     )
     report.add_argument(
         "--mentions-days",
@@ -105,12 +111,13 @@ def _report(args: argparse.Namespace) -> int:
             mentions_read=args.mentions_read,
             mention_limit=args.mention_limit,
         )
-        write_report(data, args.output)
+        output = args.output or _default_report_output(data.generated_at)
+        write_report(data, output)
     except (TrelloError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     print(
-        f"Wrote {args.output} ({len(data.assigned)} unfinished assigned, "
+        f"Wrote {output} ({len(data.assigned)} unfinished assigned, "
         f"{len(data.mentions)} mentions)"
     )
     return 0

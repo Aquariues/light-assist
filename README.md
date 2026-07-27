@@ -35,18 +35,26 @@ setup section.
 ```bash
 light-assist --help
 light-assist report --help
-light-assist report --output report.html
+light-assist report
 ```
 
 The same command works without installing the console script:
 
 ```bash
-python -m light_assist report --output report.html
+python -m light_assist report
 ```
+
+By default, reports are written to `reports/YYYY-MM-DD.html`, using the report
+generation date. The directory is created automatically and ignored by Git
+because reports can contain private Trello data. Use `--output PATH` to choose
+a different destination.
 
 Useful options:
 
 ```bash
+# Write to a custom location instead of the dated default.
+light-assist report --output custom-report.html
+
 # Include mention notifications from the last seven days.
 light-assist report --mentions-days 7
 
