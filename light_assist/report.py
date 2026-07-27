@@ -168,16 +168,18 @@ def _date(value: str | None) -> str:
         return value
 
 
-def _select_options(values: list[str], all_label: str) -> str:
+def _select_options(values: list[str]) -> str:
     unique: dict[str, str] = {}
     for value in values:
         unique.setdefault(value.casefold(), value)
-    options = [f'<option value="">{escape(all_label)}</option>']
-    options.extend(
+    return "".join(
         f'<option value="{escape(value, quote=True)}">{escape(value)}</option>'
         for value in sorted(unique.values(), key=str.casefold)
     )
-    return "".join(options)
+
+
+def _select_size(values: list[str]) -> int:
+    return min(5, max(2, len({value.casefold() for value in values})))
 
 
 def _filter_controls(
@@ -194,13 +196,17 @@ def _filter_controls(
             placeholder="Type a task name…" autocomplete="off">
         </label>
         <label for="{prefix}-board">Board
-          <select id="{prefix}-board" data-role="board">
-            {_select_options(boards, "All boards")}
+          <span class="filter-hint">Multi-select · none means all</span>
+          <select id="{prefix}-board" data-role="board" multiple
+            size="{_select_size(boards)}">
+            {_select_options(boards)}
           </select>
         </label>
         <label for="{prefix}-list">List
-          <select id="{prefix}-list" data-role="list">
-            {_select_options(lists, "All lists")}
+          <span class="filter-hint">Use Ctrl/Cmd-click</span>
+          <select id="{prefix}-list" data-role="list" multiple
+            size="{_select_size(lists)}">
+            {_select_options(lists)}
           </select>
         </label>
         <button class="reset" data-role="reset" type="button">Reset</button>
@@ -414,11 +420,14 @@ REPORT_STYLES = """
         minmax(150px,1fr) auto auto; align-items:end; gap:.75rem; margin-bottom:1rem;
     }
     .filters label { color:var(--muted); font-size:.8rem; font-weight:600 }
+    .filter-hint { display:block; font-weight:400 }
     .filters input,.filters select,.filters button {
       width:100%; min-height:40px; margin-top:.25rem; padding:.5rem .65rem;
       border:1px solid var(--border); border-radius:7px; color:var(--text);
       background:var(--card); font:inherit;
     }
+    .filters select[multiple] { min-height:104px; padding:.25rem }
+    .filters select[multiple] option { padding:.3rem .4rem; border-radius:4px }
     .filters .reset {
       width:auto; color:#fff; border-color:var(--accent); background:var(--accent);
       cursor:pointer;
@@ -496,15 +505,20 @@ document.querySelectorAll("[data-table]").forEach((panel) => {
   const count = panel.querySelector('[data-role="count"]');
   const label = panel.dataset.itemLabel;
 
+  const selectedValues = (control) =>
+    new Set(Array.from(control.selectedOptions, (option) => option.value));
+
   const applyFilters = () => {
     const query = search.value.trim().toLocaleLowerCase();
+    const selectedBoards = selectedValues(board);
+    const selectedLists = selectedValues(list);
     let shown = 0;
     let previousGroup = "";
     rows.forEach((row) => {
       const matches =
         (!query || row.dataset.task.toLocaleLowerCase().includes(query)) &&
-        (!board.value || row.dataset.board === board.value) &&
-        (!list.value || row.dataset.list === list.value);
+        (!selectedBoards.size || selectedBoards.has(row.dataset.board)) &&
+        (!selectedLists.size || selectedLists.has(row.dataset.list));
       row.hidden = !matches;
       row.classList.remove("group-start");
       if (matches) {
@@ -522,8 +536,8 @@ document.querySelectorAll("[data-table]").forEach((panel) => {
   list.addEventListener("change", applyFilters);
   reset.addEventListener("click", () => {
     search.value = "";
-    board.value = "";
-    list.value = "";
+    board.querySelectorAll("option").forEach((option) => (option.selected = false));
+    list.querySelectorAll("option").forEach((option) => (option.selected = false));
     applyFilters();
     search.focus();
   });
