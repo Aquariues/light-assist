@@ -12,31 +12,15 @@ to Trello's API.
 
 Python 3.10 or newer is required.
 
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e .
-```
+1. Follow [Local development setup](docs/setup.md) to create the virtual
+   environment and local `.env`.
+2. Follow the setup guide for every service you want to use:
+   - [Trello integration](docs/integrations/trello.md)
 
-Create an API key in the [Trello Power-Up admin
-page](https://trello.com/power-ups/admin), generate a read-only token, then
-create your local environment file:
-
-```bash
-cp .env.example .env
-# Edit .env and replace both placeholder values.
-```
-
-Load it into the current shell before running the command:
-
-```bash
-set -a
-source .env
-set +a
-```
-
-Keep `.env` private. The Trello token grants access to your account and must
-not be committed to Git. Only the placeholder `.env.example` is tracked.
+Integration documentation lives under [`docs/integrations`](docs/integrations/README.md).
+Each service owns its credentials, permissions, verification, troubleshooting,
+and revocation instructions so future integrations do not share one large
+setup section.
 
 ## Usage
 
