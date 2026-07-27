@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from html import escape
-from itertools import groupby
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any
 
 from .trello import TrelloClient
 
@@ -43,9 +41,6 @@ class ReportData:
     generated_at: datetime
     assigned: list[CardItem]
     mentions: list[MentionItem]
-
-
-ReportItem = TypeVar("ReportItem")
 
 
 def _card_item(
@@ -157,100 +152,337 @@ def _date(value: str | None) -> str:
         return value
 
 
-def _assigned_card(item: CardItem) -> str:
-    return (
-        f"""
-        <article class="card">
-          <h5><a href="{escape(item.url, quote=True)}">{escape(item.name)}</a></h5>
-          <div class="facts"><span>Due: {_date(item.due)}</span>
-          <span>Activity: {_date(item.last_activity)}</span></div>
-        </article>"""
+def _select_options(values: list[str], all_label: str) -> str:
+    unique: dict[str, str] = {}
+    for value in values:
+        unique.setdefault(value.casefold(), value)
+    options = [f'<option value="">{escape(all_label)}</option>']
+    options.extend(
+        f'<option value="{escape(value, quote=True)}">{escape(value)}</option>'
+        for value in sorted(unique.values(), key=str.casefold)
     )
+    return "".join(options)
 
 
-def _mention_card(item: MentionItem) -> str:
-    return (
-        f"""
-        <article class="card{' unread' if item.unread else ''}">
-          {'<span class="badge">Unread</span>' if item.unread else ''}
-          <h5><a href="{escape(item.card.url, quote=True)}">{escape(item.card.name)}</a></h5>
-          <p>{escape(item.text) if item.text else '<em>Mentioned on this card</em>'}</p>
-          <div class="facts"><span>By: {escape(item.author)}</span>
-          <span>{_date(item.date)}</span></div>
-        </article>"""
-    )
-
-
-def _grouped_cards(
-    items: list[ReportItem],
-    *,
-    card_for: Callable[[ReportItem], CardItem],
-    render_item: Callable[[ReportItem], str],
+def _filter_controls(
     prefix: str,
-    empty_message: str,
-    item_labels: tuple[str, str],
+    boards: list[str],
+    lists: list[str],
+    total: int,
+    item_label: str,
 ) -> str:
+    return f"""
+      <div class="filters" aria-label="{escape(item_label.title())} filters">
+        <label class="search-field" for="{prefix}-search">Search task name
+          <input id="{prefix}-search" data-role="search" type="search"
+            placeholder="Type a task name…" autocomplete="off">
+        </label>
+        <label for="{prefix}-board">Board
+          <select id="{prefix}-board" data-role="board">
+            {_select_options(boards, "All boards")}
+          </select>
+        </label>
+        <label for="{prefix}-list">List
+          <select id="{prefix}-list" data-role="list">
+            {_select_options(lists, "All lists")}
+          </select>
+        </label>
+        <button class="reset" data-role="reset" type="button">Reset</button>
+        <output data-role="count">{total} of {total} {escape(item_label)}</output>
+      </div>"""
+
+
+def _assigned_table(items: list[CardItem]) -> str:
     if not items:
-        return f'<div class="empty">{escape(empty_message)}</div>'
+        return '<div class="empty">No unfinished assigned cards found.</div>'
 
-    board_groups = []
-    grouped_boards = groupby(items, key=lambda item: card_for(item).board.casefold())
-    for board_index, (_, board_iterator) in enumerate(grouped_boards):
-        board_items = list(board_iterator)
-        board_name = card_for(board_items[0]).board
-        board_id = f"{prefix}-board-{board_index}"
-        list_groups = []
-        grouped_lists = groupby(
-            board_items, key=lambda item: card_for(item).list_name.casefold()
-        )
-        for list_index, (_, list_iterator) in enumerate(grouped_lists):
-            list_items = list(list_iterator)
-            list_name = card_for(list_items[0]).list_name
-            list_id = f"{board_id}-list-{list_index}"
-            list_groups.append(
-                f"""
-          <div class="list-group" aria-labelledby="{list_id}">
-            <div class="list-title">
-              <h4 id="{list_id}">{escape(list_name)}</h4>
-              <span class="group-count">{len(list_items)}</span>
-            </div>
-            <div class="grid">{''.join(render_item(item) for item in list_items)}</div>
-          </div>"""
-            )
-        item_label = item_labels[0] if len(board_items) == 1 else item_labels[1]
-        board_groups.append(
+    rows = []
+    previous_group: tuple[str, str] | None = None
+    for item in items:
+        group = (item.board.casefold(), item.list_name.casefold())
+        row_class = ' class="group-start"' if group != previous_group else ""
+        previous_group = group
+        rows.append(
             f"""
-        <section class="board-group" aria-labelledby="{board_id}">
-          <div class="board-title">
-            <h3 id="{board_id}">{escape(board_name)}</h3>
-            <span class="group-count">{len(board_items)} {item_label}</span>
-          </div>
-          {''.join(list_groups)}
-        </section>"""
+            <tr{row_class} data-board="{escape(item.board, quote=True)}"
+              data-list="{escape(item.list_name, quote=True)}"
+              data-task="{escape(item.name, quote=True)}">
+              <td data-sort-value="{escape(item.board, quote=True)}">{escape(item.board)}</td>
+              <td data-sort-value="{escape(item.list_name, quote=True)}">{escape(item.list_name)}</td>
+              <td class="task" data-sort-value="{escape(item.name, quote=True)}">
+                <a href="{escape(item.url, quote=True)}" target="_blank"
+                  rel="noopener noreferrer">{escape(item.name)}</a>
+              </td>
+              <td data-sort-value="{escape(item.due or '', quote=True)}">{_date(item.due)}</td>
+              <td data-sort-value="{escape(item.last_activity or '', quote=True)}">
+                {_date(item.last_activity)}
+              </td>
+            </tr>"""
         )
-    return f'<div class="groups">{"".join(board_groups)}</div>'
-
-
-def _assigned_cards(items: list[CardItem]) -> str:
-    return _grouped_cards(
-        items,
-        card_for=lambda item: item,
-        render_item=_assigned_card,
-        prefix="assigned",
-        empty_message="No unfinished assigned cards found.",
-        item_labels=("card", "cards"),
+    controls = _filter_controls(
+        "assigned",
+        [item.board for item in items],
+        [item.list_name for item in items],
+        len(items),
+        "tasks",
     )
+    return f"""
+    <div class="table-card" data-table="assigned" data-item-label="tasks">
+      {controls}
+      <div class="table-scroll">
+        <table>
+          <thead><tr>
+            <th scope="col"><button data-sort-column="0" type="button">Board</button></th>
+            <th scope="col"><button data-sort-column="1" type="button">List</button></th>
+            <th scope="col"><button data-sort-column="2" type="button">Task</button></th>
+            <th scope="col"><button data-sort-column="3" type="button">Due</button></th>
+            <th scope="col"><button data-sort-column="4" type="button">Last activity</button></th>
+          </tr></thead>
+          <tbody>{''.join(rows)}</tbody>
+        </table>
+      </div>
+    </div>"""
 
 
-def _mention_cards(items: list[MentionItem]) -> str:
-    return _grouped_cards(
-        items,
-        card_for=lambda item: item.card,
-        render_item=_mention_card,
-        prefix="mentions",
-        empty_message="No mentions found in this period.",
-        item_labels=("mention", "mentions"),
+def _mention_table(items: list[MentionItem]) -> str:
+    if not items:
+        return '<div class="empty">No mentions found in this period.</div>'
+
+    rows = []
+    previous_group: tuple[str, str] | None = None
+    for item in items:
+        card = item.card
+        group = (card.board.casefold(), card.list_name.casefold())
+        row_class = ' class="group-start"' if group != previous_group else ""
+        previous_group = group
+        status = (
+            '<span class="badge badge-unread">Unread</span>'
+            if item.unread
+            else '<span class="badge badge-read">Read</span>'
+        )
+        rows.append(
+            f"""
+            <tr{row_class} data-board="{escape(card.board, quote=True)}"
+              data-list="{escape(card.list_name, quote=True)}"
+              data-task="{escape(card.name, quote=True)}">
+              <td data-sort-value="{escape(card.board, quote=True)}">{escape(card.board)}</td>
+              <td data-sort-value="{escape(card.list_name, quote=True)}">{escape(card.list_name)}</td>
+              <td class="task" data-sort-value="{escape(card.name, quote=True)}">
+                <a href="{escape(card.url, quote=True)}" target="_blank"
+                  rel="noopener noreferrer">{escape(card.name)}</a>
+              </td>
+              <td class="mention">{escape(item.text) if item.text else '<em>Mentioned on this card</em>'}</td>
+              <td data-sort-value="{escape(item.author, quote=True)}">{escape(item.author)}</td>
+              <td data-sort-value="{escape(item.date or '', quote=True)}">{_date(item.date)}</td>
+              <td data-sort-value="{'Unread' if item.unread else 'Read'}">{status}</td>
+            </tr>"""
+        )
+    controls = _filter_controls(
+        "mentions",
+        [item.card.board for item in items],
+        [item.card.list_name for item in items],
+        len(items),
+        "mentions",
     )
+    return f"""
+    <div class="table-card" data-table="mentions" data-item-label="mentions">
+      {controls}
+      <div class="table-scroll">
+        <table>
+          <thead><tr>
+            <th scope="col"><button data-sort-column="0" type="button">Board</button></th>
+            <th scope="col"><button data-sort-column="1" type="button">List</button></th>
+            <th scope="col"><button data-sort-column="2" type="button">Task</button></th>
+            <th scope="col"><button data-sort-column="3" type="button">Mention</button></th>
+            <th scope="col"><button data-sort-column="4" type="button">By</button></th>
+            <th scope="col"><button data-sort-column="5" type="button">Date</button></th>
+            <th scope="col"><button data-sort-column="6" type="button">Status</button></th>
+          </tr></thead>
+          <tbody>{''.join(rows)}</tbody>
+        </table>
+      </div>
+    </div>"""
+
+
+REPORT_STYLES = """
+    :root {
+      color-scheme:light dark; --bg:#e8f4fc; --card:#ffffff; --text:#0c2340;
+      --muted:#4a6fa5; --border:#b8d4f0; --accent:#0077b6;
+      --accent-light:#00b4d8; --thead:#0077b6; --zebra:#f0f8ff;
+      --callout:#caf0f8; --hover:#e3f2fd; --shadow:0 2px 8px rgba(0,119,182,.08);
+    }
+    @media (prefers-color-scheme:dark) {
+      :root {
+        --bg:#071a2b; --card:#0c263d; --text:#e7f6ff; --muted:#9fc5e8;
+        --border:#234d70; --accent:#48cae4; --accent-light:#00b4d8;
+        --thead:#075985; --zebra:#102f49; --callout:#0c3b55;
+        --hover:#164563; --shadow:0 4px 16px rgba(0,0,0,.25);
+      }
+    }
+    * { box-sizing:border-box }
+    body {
+      margin:0; padding:2rem 1.5rem 3rem; color:var(--text);
+      background:linear-gradient(160deg,var(--bg) 0%,var(--card) 45%,var(--callout) 100%);
+      font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;
+    }
+    main { max-width:1400px; margin:0 auto }
+    h1 { margin:0 0 .5rem; color:var(--accent); font-size:1.75rem }
+    h2 { margin:2rem 0 .75rem; color:var(--accent); font-size:1.2rem }
+    a { color:var(--accent); text-decoration:none }
+    a:hover { text-decoration:underline }
+    a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible {
+      outline:3px solid var(--accent-light); outline-offset:2px;
+    }
+    .meta { margin-bottom:1rem; color:var(--muted) }
+    .meta strong { color:var(--text) }
+    .callout {
+      margin:1rem 0; padding:.75rem 1rem; border:1px solid var(--border);
+      border-left:4px solid var(--accent-light); border-radius:8px;
+      background:var(--callout);
+    }
+    .summary-grid {
+      display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr));
+      gap:.75rem; margin-top:1rem;
+    }
+    .stat {
+      padding:.75rem 1rem; border:1px solid var(--border); border-radius:8px;
+      background:var(--zebra);
+    }
+    .stat-label { margin-bottom:.2rem; color:var(--muted); font-size:.8rem }
+    .stat-value { color:var(--accent); font-size:1.35rem; font-weight:700 }
+    .table-card,.empty {
+      margin:1rem 0; padding:1rem; border:1px solid var(--border);
+      border-radius:10px; background:var(--card); box-shadow:var(--shadow);
+    }
+    .filters {
+      display:grid; grid-template-columns:minmax(240px,2fr) minmax(150px,1fr)
+        minmax(150px,1fr) auto auto; align-items:end; gap:.75rem; margin-bottom:1rem;
+    }
+    .filters label { color:var(--muted); font-size:.8rem; font-weight:600 }
+    .filters input,.filters select,.filters button {
+      width:100%; min-height:40px; margin-top:.25rem; padding:.5rem .65rem;
+      border:1px solid var(--border); border-radius:7px; color:var(--text);
+      background:var(--card); font:inherit;
+    }
+    .filters .reset {
+      width:auto; color:#fff; border-color:var(--accent); background:var(--accent);
+      cursor:pointer;
+    }
+    .filters output { align-self:center; color:var(--muted); font-size:.85rem; white-space:nowrap }
+    .table-scroll { overflow-x:auto }
+    table { width:100%; min-width:820px; border-collapse:collapse; font-size:.92rem }
+    thead th {
+      position:sticky; top:0; padding:0; color:#fff; background:var(--thead);
+      text-align:left; white-space:nowrap;
+    }
+    thead button {
+      width:100%; padding:.65rem .75rem; border:0; color:inherit; background:transparent;
+      font:inherit; font-weight:600; text-align:left; cursor:pointer;
+    }
+    thead button:hover { background:rgba(255,255,255,.12) }
+    thead th[aria-sort="ascending"] button::after { content:" ▲"; font-size:.7rem }
+    thead th[aria-sort="descending"] button::after { content:" ▼"; font-size:.7rem }
+    tbody td {
+      padding:.55rem .75rem; border-bottom:1px solid var(--border); vertical-align:top;
+    }
+    tbody tr:nth-child(even) { background:var(--zebra) }
+    tbody tr:hover { background:var(--hover) }
+    tbody tr.group-start td { border-top:2px solid var(--accent-light) }
+    tbody tr[hidden] { display:none }
+    td.task { min-width:240px; font-weight:600 }
+    td.mention { min-width:260px; max-width:480px; overflow-wrap:anywhere }
+    .badge {
+      display:inline-block; padding:.15rem .55rem; border-radius:999px;
+      color:#fff; font-size:.78rem; font-weight:600;
+    }
+    .badge-unread { background:var(--accent) }
+    .badge-read { color:var(--text); background:var(--border) }
+    @media (max-width:900px) {
+      .filters { grid-template-columns:1fr 1fr }
+      .search-field,.filters output { grid-column:1/-1 }
+    }
+    @media (max-width:560px) {
+      body { padding:1.25rem .75rem 2rem }
+      .filters { grid-template-columns:1fr }
+      .search-field,.filters output { grid-column:auto }
+      .filters .reset { width:100% }
+    }
+    @media (prefers-reduced-motion:reduce) { * { scroll-behavior:auto!important } }
+"""
+
+
+TABLE_SCRIPT = """
+<script>
+document.querySelectorAll("[data-table]").forEach((panel) => {
+  const table = panel.querySelector("table");
+  const tbody = table.querySelector("tbody");
+  const rows = Array.from(tbody.querySelectorAll("tr"));
+  const search = panel.querySelector('[data-role="search"]');
+  const board = panel.querySelector('[data-role="board"]');
+  const list = panel.querySelector('[data-role="list"]');
+  const reset = panel.querySelector('[data-role="reset"]');
+  const count = panel.querySelector('[data-role="count"]');
+  const label = panel.dataset.itemLabel;
+
+  const applyFilters = () => {
+    const query = search.value.trim().toLocaleLowerCase();
+    let shown = 0;
+    let previousGroup = "";
+    rows.forEach((row) => {
+      const matches =
+        (!query || row.dataset.task.toLocaleLowerCase().includes(query)) &&
+        (!board.value || row.dataset.board === board.value) &&
+        (!list.value || row.dataset.list === list.value);
+      row.hidden = !matches;
+      row.classList.remove("group-start");
+      if (matches) {
+        const group = `${row.dataset.board}\\u0000${row.dataset.list}`;
+        if (group !== previousGroup) row.classList.add("group-start");
+        previousGroup = group;
+        shown += 1;
+      }
+    });
+    count.textContent = `${shown} of ${rows.length} ${label}`;
+  };
+
+  search.addEventListener("input", applyFilters);
+  board.addEventListener("change", applyFilters);
+  list.addEventListener("change", applyFilters);
+  reset.addEventListener("click", () => {
+    search.value = "";
+    board.value = "";
+    list.value = "";
+    applyFilters();
+    search.focus();
+  });
+
+  panel.querySelectorAll("[data-sort-column]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const column = Number(button.dataset.sortColumn);
+      const header = button.closest("th");
+      const ascending = header.getAttribute("aria-sort") !== "ascending";
+      panel.querySelectorAll("thead th").forEach((item) => item.removeAttribute("aria-sort"));
+      header.setAttribute("aria-sort", ascending ? "ascending" : "descending");
+      rows.sort((left, right) => {
+        const leftCell = left.children[column];
+        const rightCell = right.children[column];
+        const leftValue = leftCell?.dataset.sortValue ?? leftCell?.textContent ?? "";
+        const rightValue = rightCell?.dataset.sortValue ?? rightCell?.textContent ?? "";
+        const result = String(leftValue).localeCompare(String(rightValue), undefined, {
+          numeric: true,
+          sensitivity: "base",
+        });
+        return ascending ? result : -result;
+      });
+      rows.forEach((row) => tbody.appendChild(row));
+      applyFilters();
+    });
+  });
+
+  applyFilters();
+});
+</script>
+"""
 
 
 def render_html(data: ReportData) -> str:
@@ -262,77 +494,37 @@ def render_html(data: ReportData) -> str:
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Trello report for {escape(identity)}</title>
-  <style>
-    :root {{ color-scheme:light dark; --bg:#effaff; --panel:#ffffff;
-      --text:#082f49; --muted:#4a6778; --accent:#0284c7; --accent-cyan:#06b6d4;
-      --accent-strong:#0369a1; --border:#bae6fd; --unread:#e0f2fe; --wash:#cffafe;
-      --shadow:0 12px 32px rgba(2,132,199,.1); }}
-    @media (prefers-color-scheme:dark) {{ :root {{ --bg:#061722; --panel:#0b2533;
-      --text:#e0f2fe; --muted:#93b7ca; --accent:#38bdf8; --accent-cyan:#22d3ee;
-      --accent-strong:#7dd3fc; --border:#164e63; --unread:#0c3548; --wash:#083344;
-      --shadow:0 16px 38px rgba(0,0,0,.25); }} }}
-    * {{ box-sizing:border-box }} body {{ margin:0; color:var(--text);
-      background:radial-gradient(circle at 10% 0,var(--wash),transparent 34rem),var(--bg);
-      font:15px/1.5 system-ui,-apple-system,sans-serif }} main {{ max-width:1100px;
-      margin:auto; padding:48px 20px 80px }} header {{ position:relative; overflow:hidden;
-      margin-bottom:36px; padding:28px; border:1px solid var(--border); border-radius:20px;
-      background:linear-gradient(135deg,var(--panel),var(--unread)); box-shadow:var(--shadow) }}
-    header::after {{ content:""; position:absolute; width:180px; height:180px; right:-60px;
-      top:-90px; border:28px solid var(--accent-cyan); border-radius:50%; opacity:.14 }}
-    h1 {{ position:relative; margin:0 0 6px; font-size:clamp(30px,5vw,46px);
-      letter-spacing:-.035em }} h2 {{ margin:0 0 16px; font-size:21px }}
-    h3,h4,h5 {{ line-height:1.35 }} h3 {{ margin:0; font-size:20px }}
-    h4 {{ margin:0; color:var(--accent-strong); font-size:13px; text-transform:uppercase;
-      letter-spacing:.055em }} h5 {{ margin:2px 0 12px; font-size:17px }}
-    a {{ color:var(--accent); text-decoration:none }} a:hover {{ color:var(--accent-strong);
-      text-decoration:underline }} a:focus-visible {{ outline:3px solid var(--accent);
-      outline-offset:3px; border-radius:3px }} .sub,.meta,.facts {{ color:var(--muted) }}
-    .summary {{ position:relative; display:flex; flex-wrap:wrap; gap:12px; margin-top:24px }}
-    .count {{ min-width:128px; padding:13px 17px; border:1px solid var(--border);
-      border-top:3px solid var(--accent); border-radius:12px; background:var(--panel) }}
-    .count strong {{ display:block; color:var(--accent-strong); font-size:24px;
-      line-height:1.15 }} main>section {{ margin-top:38px }} .groups {{ display:grid;
-      gap:22px }} .board-group {{ margin:0; padding:20px; border:1px solid var(--border);
-      border-left:4px solid var(--accent); border-radius:16px;
-      background:linear-gradient(135deg,var(--panel),var(--unread)) }}
-    .board-title,.list-title {{ display:flex; align-items:center;
-      justify-content:space-between; gap:12px }} .board-title {{ margin-bottom:17px }}
-    .list-title {{ margin-bottom:10px }} .list-group+.list-group {{ margin-top:20px;
-      padding-top:18px; border-top:1px solid var(--border) }} .group-count {{
-      flex:none; padding:2px 9px; border:1px solid var(--border); border-radius:999px;
-      color:var(--muted); background:var(--panel); font-size:11px; font-weight:700 }}
-    .grid {{ display:grid;
-      grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); gap:14px }}
-    .card,.empty {{ background:var(--panel); border:1px solid var(--border);
-      border-radius:14px; padding:17px; overflow-wrap:anywhere; box-shadow:var(--shadow) }}
-    .card {{ transition:transform .16s ease,border-color .16s ease }}
-    .card:hover {{ transform:translateY(-2px); border-color:var(--accent) }}
-    .card.unread {{ background:var(--unread); border-color:var(--accent) }}
-    .facts {{ display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px;
-      color:var(--muted); font-size:13px }}
-    .badge {{ float:right; border:1px solid var(--accent); border-radius:999px;
-      padding:1px 8px; color:var(--accent-strong); background:var(--panel); font-size:10px }}
-    p {{ margin:6px 0 12px }} @media (prefers-reduced-motion:reduce) {{
-      .card {{ transition:none }} .card:hover {{ transform:none }} }}
-  </style>
+  <style>{REPORT_STYLES}</style>
 </head>
 <body><main>
   <header>
-    <div class="sub">Personal Trello overview</div>
-    <h1>{escape(data.member_name)}</h1>
-    <div class="sub">{escape(identity)} · Generated {generated}</div>
-    <div class="summary">
-      <div class="count"><strong>{len(data.assigned)}</strong>Not done</div>
-      <div class="count"><strong>{len(data.mentions)}</strong>Mentions</div>
-    </div>
+    <h1>Trello personal report</h1>
+    <p class="meta">Member: <strong>{escape(data.member_name)}</strong>
+      ({escape(identity)}) · Generated: <strong>{generated}</strong></p>
   </header>
+  <div class="callout">
+    Search by task name, filter by board and list, or click a column header to sort.
+    The report is standalone and works offline.
+  </div>
+  <div class="summary-grid">
+    <div class="stat"><div class="stat-label">Assigned · not done</div>
+      <div class="stat-value">{len(data.assigned)}</div></div>
+    <div class="stat"><div class="stat-label">Mentions</div>
+      <div class="stat-value">{len(data.mentions)}</div></div>
+    <div class="stat"><div class="stat-label">Boards with assigned tasks</div>
+      <div class="stat-value">{len({item.board.casefold() for item in data.assigned})}</div></div>
+    <div class="stat"><div class="stat-label">Lists with assigned tasks</div>
+      <div class="stat-value">{len({(item.board.casefold(), item.list_name.casefold()) for item in data.assigned})}</div></div>
+  </div>
   <section><h2>Assigned to me · not done</h2>
-    <div class="grid">{_assigned_cards(data.assigned)}</div>
+    {_assigned_table(data.assigned)}
   </section>
   <section><h2>Mentioned me</h2>
-    <div class="grid">{_mention_cards(data.mentions)}</div>
+    {_mention_table(data.mentions)}
   </section>
-</main></body></html>
+</main>
+{TABLE_SCRIPT}
+</body></html>
 """
 
 

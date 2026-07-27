@@ -5,7 +5,14 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from light_assist.report import CardItem, ReportData, collect_report, render_html, write_report
+from light_assist.report import (
+    CardItem,
+    MentionItem,
+    ReportData,
+    collect_report,
+    render_html,
+    write_report,
+)
 
 
 class FakeClient:
@@ -156,7 +163,8 @@ class ReportTests(unittest.TestCase):
         card = CardItem("1", "<script>", 'https://example.test/?x="', "Board", "List", None, None)
         data = ReportData("Alice", "alice", datetime(2026, 7, 27, tzinfo=timezone.utc), [card], [])
         html = render_html(data)
-        self.assertNotIn("<script>", html)
+        self.assertEqual(html.count("<script>"), 1)
+        self.assertNotIn('data-task="<script>"', html)
         self.assertIn("&lt;script&gt;", html)
         self.assertIn("&quot;", html)
 
@@ -183,14 +191,14 @@ class ReportTests(unittest.TestCase):
 
         html = render_html(data)
 
-        self.assertIn("--accent:#0284c7", html)
-        self.assertIn("--accent-cyan:#06b6d4", html)
-        self.assertIn("--accent:#38bdf8", html)
-        self.assertIn("--accent-cyan:#22d3ee", html)
+        self.assertIn("--bg:#e8f4fc", html)
+        self.assertIn("--accent:#0077b6", html)
+        self.assertIn("--accent-light:#00b4d8", html)
+        self.assertIn("--thead:#0077b6", html)
         self.assertIn("a:focus-visible", html)
         self.assertIn("prefers-reduced-motion:reduce", html)
 
-    def test_html_groups_tasks_by_board_and_list(self) -> None:
+    def test_html_table_groups_tasks_by_board_and_list(self) -> None:
         cards = [
             CardItem("1", "Plan", "#", "Alpha", "Backlog", None, None),
             CardItem("2", "Build", "#", "Alpha", "Doing", None, None),
@@ -206,13 +214,47 @@ class ReportTests(unittest.TestCase):
 
         html = render_html(data)
 
-        self.assertEqual(html.count('class="board-group"'), 2)
-        self.assertEqual(html.count(">Alpha</h3>"), 1)
-        self.assertEqual(html.count(">Zulu</h3>"), 1)
-        self.assertLess(html.index(">Alpha</h3>"), html.index(">Backlog</h4>"))
-        self.assertLess(html.index(">Backlog</h4>"), html.index(">Doing</h4>"))
-        self.assertLess(html.index(">Doing</h4>"), html.index(">Zulu</h3>"))
-        self.assertIn('<span class="group-count">2 cards</span>', html)
+        self.assertIn('data-table="assigned"', html)
+        self.assertEqual(html.count('class="group-start"'), 3)
+        self.assertLess(
+            html.index('data-task="Plan"'),
+            html.index('data-task="Build"'),
+        )
+        self.assertLess(
+            html.index('data-task="Build"'),
+            html.index('data-task="Ship"'),
+        )
+        self.assertIn("<th scope=\"col\"><button data-sort-column=\"0\"", html)
+
+    def test_html_adds_search_and_filters_to_each_table(self) -> None:
+        card = CardItem("1", "Build report", "#", "Work", "Doing", None, None)
+        mention = MentionItem(
+            "m1",
+            card,
+            "2026-07-27T08:00:00.000Z",
+            "Bob",
+            "Please review",
+            True,
+            "mentionedInComment",
+        )
+        data = ReportData(
+            "Alice",
+            "alice",
+            datetime(2026, 7, 27, tzinfo=timezone.utc),
+            [card],
+            [mention],
+        )
+
+        html = render_html(data)
+
+        self.assertIn('data-table="assigned"', html)
+        self.assertIn('data-table="mentions"', html)
+        self.assertEqual(html.count('data-role="search" type="search"'), 2)
+        self.assertEqual(html.count('data-role="board">\n'), 2)
+        self.assertEqual(html.count('data-role="list">\n'), 2)
+        self.assertIn('placeholder="Type a task name…"', html)
+        self.assertIn('row.hidden = !matches', html)
+        self.assertIn('data-sort-column="6"', html)
 
     def test_write_report_creates_parent_directories(self) -> None:
         data = collect_report(
