@@ -5,6 +5,10 @@
 - open Trello cards assigned to you that are not in a done-like list; and
 - Trello notifications where somebody mentioned you on a card or in a comment.
 
+Each section is an interactive data table. The exported file can search task
+names, filter by board and list, and sort by any column without a server or
+internet connection. Trello labels appear as color-coded badges in both tables.
+
 It uses only Python's standard library and does not send data anywhere except
 to Trello's API.
 
