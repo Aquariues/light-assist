@@ -13,21 +13,30 @@ to Trello's API.
 Python 3.10 or newer is required.
 
 ```bash
-python -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e .
 ```
 
 Create an API key in the [Trello Power-Up admin
-page](https://trello.com/power-ups/admin), generate a read-only token, then set:
+page](https://trello.com/power-ups/admin), generate a read-only token, then
+create your local environment file:
 
 ```bash
-export TRELLO_API_KEY="your-api-key"
-export TRELLO_TOKEN="your-token"
+cp .env.example .env
+# Edit .env and replace both placeholder values.
 ```
 
-Keep the token private. It grants access to your Trello account and must not be
-committed to Git.
+Load it into the current shell before running the command:
+
+```bash
+set -a
+source .env
+set +a
+```
+
+Keep `.env` private. The Trello token grants access to your account and must
+not be committed to Git. Only the placeholder `.env.example` is tracked.
 
 ## Usage
 
