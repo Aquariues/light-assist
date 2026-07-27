@@ -7,6 +7,7 @@ from pathlib import Path
 
 from light_assist.report import (
     CardItem,
+    LabelItem,
     MentionItem,
     ReportData,
     collect_report,
@@ -43,6 +44,10 @@ class FakeClient:
                 "closed": False,
                 "dueComplete": False,
                 "due": "2026-08-01T12:00:00.000Z",
+                "labels": [
+                    {"name": "Urgent", "color": "red"},
+                    {"name": "", "color": "blue"},
+                ],
             },
             {
                 "id": "done",
@@ -83,6 +88,7 @@ class FakeClient:
             "url": "https://trello.example/mentioned",
             "board": {"id": "b1", "name": "Work"},
             "list": {"id": "todo", "name": "To do"},
+            "labels": [{"name": "Review", "color": "sky"}],
             "closed": False,
             "dueComplete": False,
         }
@@ -156,7 +162,12 @@ class ReportTests(unittest.TestCase):
             mention_limit=100,
         )
         self.assertEqual([item.id for item in data.assigned], ["open"])
+        self.assertEqual(
+            [(label.name, label.color) for label in data.assigned[0].labels],
+            [("Urgent", "red"), ("blue", "blue")],
+        )
         self.assertEqual(data.mentions[0].card.id, "mentioned")
+        self.assertEqual(data.mentions[0].card.labels[0].name, "Review")
         self.assertTrue(data.mentions[0].unread)
 
     def test_html_escapes_card_content(self) -> None:
@@ -254,7 +265,48 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(html.count('data-role="list">\n'), 2)
         self.assertIn('placeholder="Type a task name…"', html)
         self.assertIn('row.hidden = !matches', html)
-        self.assertIn('data-sort-column="6"', html)
+        self.assertIn('data-sort-column="7"', html)
+
+    def test_html_displays_color_coded_trello_labels(self) -> None:
+        card = CardItem(
+            "1",
+            "Deploy",
+            "#",
+            "Work",
+            "Doing",
+            None,
+            None,
+            (
+                LabelItem("Urgent", "red"),
+                LabelItem("Platform", "sky_light"),
+                LabelItem("Custom", "unknown"),
+            ),
+        )
+        mention = MentionItem(
+            "m1",
+            card,
+            "2026-07-27T08:00:00.000Z",
+            "Bob",
+            "Please review",
+            False,
+            "mentionedInComment",
+        )
+        data = ReportData(
+            "Alice",
+            "alice",
+            datetime(2026, 7, 27, tzinfo=timezone.utc),
+            [card],
+            [mention],
+        )
+
+        html = render_html(data)
+
+        self.assertEqual(html.count(">Labels</button>"), 2)
+        self.assertEqual(html.count("label-red"), 3)
+        self.assertEqual(html.count("label-sky"), 3)
+        self.assertEqual(html.count("label-default"), 3)
+        self.assertEqual(html.count(">Urgent</span>"), 2)
+        self.assertEqual(html.count(">Platform</span>"), 2)
 
     def test_write_report_creates_parent_directories(self) -> None:
         data = collect_report(

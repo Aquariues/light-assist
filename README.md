@@ -7,7 +7,7 @@
 
 Each section is an interactive data table. The exported file can search task
 names, filter by board and list, and sort by any column without a server or
-internet connection.
+internet connection. Trello labels appear as color-coded badges in both tables.
 
 It uses only Python's standard library and does not send data anywhere except
 to Trello's API.

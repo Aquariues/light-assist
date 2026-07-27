@@ -13,6 +13,12 @@ from .trello import TrelloClient
 
 
 @dataclass(frozen=True)
+class LabelItem:
+    name: str
+    color: str
+
+
+@dataclass(frozen=True)
 class CardItem:
     id: str
     name: str
@@ -21,6 +27,7 @@ class CardItem:
     list_name: str
     due: str | None
     last_activity: str | None
+    labels: tuple[LabelItem, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -50,6 +57,14 @@ def _card_item(
 ) -> CardItem:
     board = card.get("board") or {}
     card_list = card.get("list") or {}
+    labels = tuple(
+        LabelItem(
+            name=str(label.get("name") or label.get("color") or "Label"),
+            color=str(label.get("color") or ""),
+        )
+        for label in (card.get("labels") or [])
+        if isinstance(label, dict)
+    )
     return CardItem(
         id=str(card.get("id", "")),
         name=str(card.get("name", "Untitled card")),
@@ -60,6 +75,7 @@ def _card_item(
         ),
         due=card.get("due"),
         last_activity=card.get("dateLastActivity"),
+        labels=labels,
     )
 
 
@@ -192,6 +208,37 @@ def _filter_controls(
       </div>"""
 
 
+LABEL_COLORS = {
+    "black",
+    "blue",
+    "green",
+    "lime",
+    "orange",
+    "pink",
+    "purple",
+    "red",
+    "sky",
+    "yellow",
+}
+
+
+def _labels_html(labels: tuple[LabelItem, ...]) -> str:
+    if not labels:
+        return '<span class="no-label">—</span>'
+    rendered = []
+    for label in labels:
+        base_color = label.color.casefold().partition("_")[0]
+        color_class = base_color if base_color in LABEL_COLORS else "default"
+        rendered.append(
+            f'<span class="trello-label label-{color_class}">{escape(label.name)}</span>'
+        )
+    return f'<div class="labels">{"".join(rendered)}</div>'
+
+
+def _labels_sort_value(labels: tuple[LabelItem, ...]) -> str:
+    return ", ".join(label.name for label in labels)
+
+
 def _assigned_table(items: list[CardItem]) -> str:
     if not items:
         return '<div class="empty">No unfinished assigned cards found.</div>'
@@ -212,6 +259,9 @@ def _assigned_table(items: list[CardItem]) -> str:
               <td class="task" data-sort-value="{escape(item.name, quote=True)}">
                 <a href="{escape(item.url, quote=True)}" target="_blank"
                   rel="noopener noreferrer">{escape(item.name)}</a>
+              </td>
+              <td data-sort-value="{escape(_labels_sort_value(item.labels), quote=True)}">
+                {_labels_html(item.labels)}
               </td>
               <td data-sort-value="{escape(item.due or '', quote=True)}">{_date(item.due)}</td>
               <td data-sort-value="{escape(item.last_activity or '', quote=True)}">
@@ -235,8 +285,9 @@ def _assigned_table(items: list[CardItem]) -> str:
             <th scope="col"><button data-sort-column="0" type="button">Board</button></th>
             <th scope="col"><button data-sort-column="1" type="button">List</button></th>
             <th scope="col"><button data-sort-column="2" type="button">Task</button></th>
-            <th scope="col"><button data-sort-column="3" type="button">Due</button></th>
-            <th scope="col"><button data-sort-column="4" type="button">Last activity</button></th>
+            <th scope="col"><button data-sort-column="3" type="button">Labels</button></th>
+            <th scope="col"><button data-sort-column="4" type="button">Due</button></th>
+            <th scope="col"><button data-sort-column="5" type="button">Last activity</button></th>
           </tr></thead>
           <tbody>{''.join(rows)}</tbody>
         </table>
@@ -271,6 +322,9 @@ def _mention_table(items: list[MentionItem]) -> str:
                 <a href="{escape(card.url, quote=True)}" target="_blank"
                   rel="noopener noreferrer">{escape(card.name)}</a>
               </td>
+              <td data-sort-value="{escape(_labels_sort_value(card.labels), quote=True)}">
+                {_labels_html(card.labels)}
+              </td>
               <td class="mention">{escape(item.text) if item.text else '<em>Mentioned on this card</em>'}</td>
               <td data-sort-value="{escape(item.author, quote=True)}">{escape(item.author)}</td>
               <td data-sort-value="{escape(item.date or '', quote=True)}">{_date(item.date)}</td>
@@ -293,10 +347,11 @@ def _mention_table(items: list[MentionItem]) -> str:
             <th scope="col"><button data-sort-column="0" type="button">Board</button></th>
             <th scope="col"><button data-sort-column="1" type="button">List</button></th>
             <th scope="col"><button data-sort-column="2" type="button">Task</button></th>
-            <th scope="col"><button data-sort-column="3" type="button">Mention</button></th>
-            <th scope="col"><button data-sort-column="4" type="button">By</button></th>
-            <th scope="col"><button data-sort-column="5" type="button">Date</button></th>
-            <th scope="col"><button data-sort-column="6" type="button">Status</button></th>
+            <th scope="col"><button data-sort-column="3" type="button">Labels</button></th>
+            <th scope="col"><button data-sort-column="4" type="button">Mention</button></th>
+            <th scope="col"><button data-sort-column="5" type="button">By</button></th>
+            <th scope="col"><button data-sort-column="6" type="button">Date</button></th>
+            <th scope="col"><button data-sort-column="7" type="button">Status</button></th>
           </tr></thead>
           <tbody>{''.join(rows)}</tbody>
         </table>
@@ -397,6 +452,23 @@ REPORT_STYLES = """
     }
     .badge-unread { background:var(--accent) }
     .badge-read { color:var(--text); background:var(--border) }
+    .labels { display:flex; flex-wrap:wrap; gap:.3rem; min-width:130px }
+    .trello-label {
+      display:inline-block; max-width:180px; padding:.16rem .5rem; border-radius:4px;
+      color:#fff; font-size:.76rem; font-weight:700; line-height:1.35;
+      overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+    }
+    .label-yellow { color:#172b4d; background:#f5cd47 }
+    .label-purple { background:#9f8fef }
+    .label-blue { background:#579dff }
+    .label-red { background:#f87168 }
+    .label-green { color:#172b4d; background:#4bce97 }
+    .label-orange { color:#172b4d; background:#fea362 }
+    .label-black,.label-default { background:#626f86 }
+    .label-sky { color:#172b4d; background:#6cc3e0 }
+    .label-pink { background:#e774bb }
+    .label-lime { color:#172b4d; background:#94c748 }
+    .no-label { color:var(--muted) }
     @media (max-width:900px) {
       .filters { grid-template-columns:1fr 1fr }
       .search-field,.filters output { grid-column:1/-1 }

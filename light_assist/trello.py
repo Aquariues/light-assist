@@ -81,7 +81,7 @@ class TrelloClient:
             "members/me/cards",
             filter="open",
             fields=(
-                "name,url,shortUrl,idBoard,idList,due,dueComplete,closed,"
+                "name,url,shortUrl,idBoard,idList,labels,due,dueComplete,closed,"
                 "dateLastActivity"
             ),
         )
@@ -104,7 +104,7 @@ class TrelloClient:
         return self._get(
             f"cards/{card_id}",
             fields=(
-                "name,url,shortUrl,idBoard,idList,due,dueComplete,closed,"
+                "name,url,shortUrl,idBoard,idList,labels,due,dueComplete,closed,"
                 "dateLastActivity"
             ),
             board=True,
