@@ -81,6 +81,64 @@ class FakeClient:
         }
 
 
+class OrderingClient(FakeClient):
+    def boards_with_lists(self):
+        return [
+            {"id": "z", "name": "Zulu", "lists": [{"id": "z-list", "name": "Doing"}]},
+            {"id": "a", "name": "alpha", "lists": [{"id": "a-list", "name": "Doing"}]},
+        ]
+
+    def assigned_cards(self):
+        return [
+            {
+                "id": "z-card",
+                "name": "Sooner but later board",
+                "url": "https://trello.example/z",
+                "idBoard": "z",
+                "idList": "z-list",
+                "closed": False,
+                "dueComplete": False,
+                "due": "2026-07-28T12:00:00.000Z",
+            },
+            {
+                "id": "a-card",
+                "name": "Later but first board",
+                "url": "https://trello.example/a",
+                "idBoard": "a",
+                "idList": "a-list",
+                "closed": False,
+                "dueComplete": False,
+                "due": "2026-08-10T12:00:00.000Z",
+            },
+        ]
+
+    def mention_notifications(self, **_kwargs):
+        return [
+            {
+                "id": "z-mention",
+                "type": "mentionedInComment",
+                "date": "2026-07-27T09:00:00.000Z",
+                "data": {"card": {"id": "z-card"}, "text": "Zulu mention"},
+            },
+            {
+                "id": "a-mention",
+                "type": "mentionedInComment",
+                "date": "2026-07-26T09:00:00.000Z",
+                "data": {"card": {"id": "a-card"}, "text": "Alpha mention"},
+            },
+        ]
+
+    def card(self, card_id):
+        is_alpha = card_id == "a-card"
+        return {
+            "id": card_id,
+            "name": "Alpha card" if is_alpha else "Zulu card",
+            "url": f"https://trello.example/{card_id}",
+            "board": {"id": "a" if is_alpha else "z", "name": "alpha" if is_alpha else "Zulu"},
+            "list": {"id": "a-list" if is_alpha else "z-list", "name": "Doing"},
+        }
+
+
 class ReportTests(unittest.TestCase):
     def test_collect_excludes_done_cards_and_includes_mentions(self) -> None:
         data = collect_report(
@@ -101,6 +159,34 @@ class ReportTests(unittest.TestCase):
         self.assertNotIn("<script>", html)
         self.assertIn("&lt;script&gt;", html)
         self.assertIn("&quot;", html)
+
+    def test_cards_and_mentions_are_ordered_by_board(self) -> None:
+        data = collect_report(
+            OrderingClient(),
+            done_list_pattern=r"\bdone\b",
+            mentions_days=30,
+            mentions_read="all",
+            mention_limit=100,
+        )
+
+        self.assertEqual([item.board for item in data.assigned], ["alpha", "Zulu"])
+        self.assertEqual([item.card.board for item in data.mentions], ["alpha", "Zulu"])
+
+    def test_html_uses_aqua_theme_and_accessible_focus_state(self) -> None:
+        data = ReportData(
+            "Alice",
+            "alice",
+            datetime(2026, 7, 27, tzinfo=timezone.utc),
+            [],
+            [],
+        )
+
+        html = render_html(data)
+
+        self.assertIn("--accent:#007f83", html)
+        self.assertIn("--accent:#5eead4", html)
+        self.assertIn("a:focus-visible", html)
+        self.assertIn("prefers-reduced-motion:reduce", html)
 
     def test_write_report_creates_parent_directories(self) -> None:
         data = collect_report(

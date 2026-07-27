@@ -87,7 +87,15 @@ def collect_report(
         if card.get("closed") or card.get("dueComplete") or done_re.search(list_name):
             continue
         assigned.append(_card_item(card, boards, lists))
-    assigned.sort(key=lambda item: (item.due is None, item.due or "", item.board, item.name))
+    assigned.sort(
+        key=lambda item: (
+            item.board.casefold(),
+            item.list_name.casefold(),
+            item.due is None,
+            item.due or "",
+            item.name.casefold(),
+        )
+    )
 
     notifications = client.mention_notifications(
         days=mentions_days, read_filter=mentions_read, limit=mention_limit
@@ -118,7 +126,12 @@ def collect_report(
                 kind=str(notification.get("type", "mention")),
             )
         )
+    # Python's sort is stable: sort newest-first, then group alphabetically by
+    # board and list while retaining date order within each group.
     mentions.sort(key=lambda item: item.date or "", reverse=True)
+    mentions.sort(
+        key=lambda item: (item.card.board.casefold(), item.card.list_name.casefold())
+    )
 
     return ReportData(
         member_name=str(member.get("fullName") or member.get("username") or "Trello member"),
@@ -182,29 +195,46 @@ def render_html(data: ReportData) -> str:
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Trello report for {escape(identity)}</title>
   <style>
-    :root {{ color-scheme: light dark; --bg:#f4f6f8; --panel:#fff; --text:#172b4d;
-      --muted:#626f86; --accent:#0c66e4; --border:#dfe1e6; --unread:#e9f2ff; }}
-    @media (prefers-color-scheme:dark) {{ :root {{ --bg:#101214; --panel:#1d2125;
-      --text:#dee4ea; --muted:#9fadbc; --accent:#579dff; --border:#3b444c;
-      --unread:#1c2b41; }} }}
-    * {{ box-sizing:border-box }} body {{ margin:0; background:var(--bg); color:var(--text);
+    :root {{ color-scheme:light dark; --bg:#effcfb; --panel:#ffffff;
+      --text:#073b4c; --muted:#4b6f73; --accent:#007f83; --accent-strong:#00676b;
+      --border:#b8e4e0; --unread:#d9f8f4; --wash:#ccfbf1;
+      --shadow:0 12px 32px rgba(0,103,107,.09); }}
+    @media (prefers-color-scheme:dark) {{ :root {{ --bg:#061a1f; --panel:#0d282e;
+      --text:#dcfaf7; --muted:#91b9ba; --accent:#5eead4; --accent-strong:#99f6e4;
+      --border:#1e5053; --unread:#103b3d; --wash:#123f42;
+      --shadow:0 16px 38px rgba(0,0,0,.25); }} }}
+    * {{ box-sizing:border-box }} body {{ margin:0; color:var(--text);
+      background:radial-gradient(circle at 10% 0,var(--wash),transparent 34rem),var(--bg);
       font:15px/1.5 system-ui,-apple-system,sans-serif }} main {{ max-width:1100px;
-      margin:auto; padding:40px 20px 72px }} header {{ margin-bottom:32px }}
-    h1 {{ margin:0 0 6px; font-size:clamp(28px,5vw,44px) }} h2 {{ margin:0 0 16px }}
-    h3 {{ margin:5px 0 10px; font-size:17px }} a {{ color:var(--accent);
-      text-decoration:none }} a:hover {{ text-decoration:underline }} .sub,.meta,.facts {{
-      color:var(--muted) }} .summary {{ display:flex; gap:12px; margin-top:22px }}
-    .count {{ background:var(--panel); border:1px solid var(--border); border-radius:10px;
-      padding:12px 16px }} .count strong {{ font-size:22px; display:block }}
-    section {{ margin-top:36px }} .grid {{ display:grid;
+      margin:auto; padding:48px 20px 80px }} header {{ position:relative; overflow:hidden;
+      margin-bottom:36px; padding:28px; border:1px solid var(--border); border-radius:20px;
+      background:linear-gradient(135deg,var(--panel),var(--unread)); box-shadow:var(--shadow) }}
+    header::after {{ content:""; position:absolute; width:180px; height:180px; right:-60px;
+      top:-90px; border:28px solid var(--accent); border-radius:50%; opacity:.1 }}
+    h1 {{ position:relative; margin:0 0 6px; font-size:clamp(30px,5vw,46px);
+      letter-spacing:-.035em }} h2 {{ margin:0 0 16px; font-size:21px }}
+    h3 {{ margin:6px 0 12px; font-size:17px; line-height:1.35 }}
+    a {{ color:var(--accent); text-decoration:none }} a:hover {{ color:var(--accent-strong);
+      text-decoration:underline }} a:focus-visible {{ outline:3px solid var(--accent);
+      outline-offset:3px; border-radius:3px }} .sub,.meta,.facts {{ color:var(--muted) }}
+    .summary {{ position:relative; display:flex; flex-wrap:wrap; gap:12px; margin-top:24px }}
+    .count {{ min-width:128px; padding:13px 17px; border:1px solid var(--border);
+      border-top:3px solid var(--accent); border-radius:12px; background:var(--panel) }}
+    .count strong {{ display:block; color:var(--accent-strong); font-size:24px;
+      line-height:1.15 }} section {{ margin-top:38px }} .grid {{ display:grid;
       grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); gap:14px }}
     .card,.empty {{ background:var(--panel); border:1px solid var(--border);
-      border-radius:12px; padding:16px; overflow-wrap:anywhere }} .card.unread {{
-      background:var(--unread); border-color:var(--accent) }} .meta {{ font-size:12px;
-      text-transform:uppercase; letter-spacing:.04em }} .facts {{ display:flex;
+      border-radius:14px; padding:17px; overflow-wrap:anywhere; box-shadow:var(--shadow) }}
+    .card {{ transition:transform .16s ease,border-color .16s ease }}
+    .card:hover {{ transform:translateY(-2px); border-color:var(--accent) }}
+    .card.unread {{ background:var(--unread); border-color:var(--accent) }}
+    .meta {{ color:var(--accent-strong); font-size:12px; font-weight:700;
+      text-transform:uppercase; letter-spacing:.055em }} .facts {{ display:flex;
       flex-wrap:wrap; justify-content:space-between; gap:8px; font-size:13px }}
     .badge {{ float:right; border:1px solid var(--accent); border-radius:999px;
-      padding:1px 7px; color:var(--accent); font-size:10px }} p {{ margin:6px 0 12px }}
+      padding:1px 8px; color:var(--accent-strong); background:var(--panel); font-size:10px }}
+    p {{ margin:6px 0 12px }} @media (prefers-reduced-motion:reduce) {{
+      .card {{ transition:none }} .card:hover {{ transform:none }} }}
   </style>
 </head>
 <body><main>
