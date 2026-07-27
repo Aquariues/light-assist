@@ -14,6 +14,21 @@ class TrelloError(RuntimeError):
     """Raised when Trello cannot return usable data."""
 
 
+def _object_id_for_datetime(value: datetime) -> str:
+    """Return the lowest Trello object ID created at ``value``.
+
+    Trello IDs use the MongoDB ObjectId layout: the first four bytes contain
+    the creation timestamp. Notification pagination accepts this ID format for
+    ``since`` even though the REST reference describes the parameter as a
+    string.
+    """
+
+    timestamp = int(value.timestamp())
+    if not 0 <= timestamp <= 0xFFFFFFFF:
+        raise ValueError("datetime is outside the Trello object ID range")
+    return f"{timestamp:08x}" + ("0" * 16)
+
+
 class TrelloClient:
     def __init__(
         self,
@@ -74,7 +89,7 @@ class TrelloClient:
     def mention_notifications(
         self, *, days: int, read_filter: str, limit: int
     ) -> list[dict[str, Any]]:
-        since = datetime.now(timezone.utc) - timedelta(days=days)
+        cutoff = datetime.now(timezone.utc) - timedelta(days=days)
         return self._get(
             "members/me/notifications",
             filter="mentionedOnCard,mentionedInComment",
@@ -82,7 +97,7 @@ class TrelloClient:
             fields="type,date,unread,data,idMemberCreator",
             memberCreator=True,
             limit=limit,
-            since=since.isoformat().replace("+00:00", "Z"),
+            since=_object_id_for_datetime(cutoff),
         )
 
     def card(self, card_id: str) -> dict[str, Any]:
