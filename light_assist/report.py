@@ -168,18 +168,23 @@ def _date(value: str | None) -> str:
         return value
 
 
-def _select_options(values: list[str]) -> str:
+def _filter_values(values: list[str]) -> list[str]:
     unique: dict[str, str] = {}
     for value in values:
         unique.setdefault(value.casefold(), value)
+    return sorted(unique.values(), key=str.casefold)
+
+
+def _checkbox_options(values: list[str], prefix: str, kind: str) -> str:
     return "".join(
-        f'<option value="{escape(value, quote=True)}">{escape(value)}</option>'
-        for value in sorted(unique.values(), key=str.casefold)
+        f"""
+            <label class="multi-option" for="{prefix}-{kind}-{index}">
+              <input id="{prefix}-{kind}-{index}" type="checkbox"
+                value="{escape(value, quote=True)}">
+              <span>{escape(value)}</span>
+            </label>"""
+        for index, value in enumerate(_filter_values(values))
     )
-
-
-def _select_size(values: list[str]) -> int:
-    return min(5, max(2, len({value.casefold() for value in values})))
 
 
 def _filter_controls(
@@ -195,20 +200,38 @@ def _filter_controls(
           <input id="{prefix}-search" data-role="search" type="search"
             placeholder="Type a task name…" autocomplete="off">
         </label>
-        <label for="{prefix}-board">Board
-          <span class="filter-hint">Multi-select · none means all</span>
-          <select id="{prefix}-board" data-role="board" multiple
-            size="{_select_size(boards)}">
-            {_select_options(boards)}
-          </select>
-        </label>
-        <label for="{prefix}-list">List
-          <span class="filter-hint">Use Ctrl/Cmd-click</span>
-          <select id="{prefix}-list" data-role="list" multiple
-            size="{_select_size(lists)}">
-            {_select_options(lists)}
-          </select>
-        </label>
+        <div class="filter-field">
+          <span class="filter-label" id="{prefix}-board-label">Board</span>
+          <div class="multi-filter" data-role="board" data-all-label="All boards"
+            data-singular="board" data-plural="boards">
+            <button class="multi-trigger" data-role="multi-trigger" type="button"
+              aria-expanded="false" aria-controls="{prefix}-board-menu"
+              aria-labelledby="{prefix}-board-label {prefix}-board-text">
+              <span id="{prefix}-board-text" data-role="multi-text">All boards</span>
+              <span class="chevron" aria-hidden="true">▾</span>
+            </button>
+            <div class="multi-menu" id="{prefix}-board-menu" data-role="multi-menu"
+              role="group" aria-labelledby="{prefix}-board-label" hidden>
+              {_checkbox_options(boards, prefix, "board")}
+            </div>
+          </div>
+        </div>
+        <div class="filter-field">
+          <span class="filter-label" id="{prefix}-list-label">List</span>
+          <div class="multi-filter" data-role="list" data-all-label="All lists"
+            data-singular="list" data-plural="lists">
+            <button class="multi-trigger" data-role="multi-trigger" type="button"
+              aria-expanded="false" aria-controls="{prefix}-list-menu"
+              aria-labelledby="{prefix}-list-label {prefix}-list-text">
+              <span id="{prefix}-list-text" data-role="multi-text">All lists</span>
+              <span class="chevron" aria-hidden="true">▾</span>
+            </button>
+            <div class="multi-menu" id="{prefix}-list-menu" data-role="multi-menu"
+              role="group" aria-labelledby="{prefix}-list-label" hidden>
+              {_checkbox_options(lists, prefix, "list")}
+            </div>
+          </div>
+        </div>
         <button class="reset" data-role="reset" type="button">Reset</button>
         <output data-role="count">{total} of {total} {escape(item_label)}</output>
       </div>"""
@@ -391,7 +414,7 @@ REPORT_STYLES = """
     h2 { margin:2rem 0 .75rem; color:var(--accent); font-size:1.2rem }
     a { color:var(--accent); text-decoration:none }
     a:hover { text-decoration:underline }
-    a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible {
+    a:focus-visible,button:focus-visible,input:focus-visible {
       outline:3px solid var(--accent-light); outline-offset:2px;
     }
     .meta { margin-bottom:1rem; color:var(--muted) }
@@ -419,15 +442,36 @@ REPORT_STYLES = """
       display:grid; grid-template-columns:minmax(240px,2fr) minmax(150px,1fr)
         minmax(150px,1fr) auto auto; align-items:end; gap:.75rem; margin-bottom:1rem;
     }
-    .filters label { color:var(--muted); font-size:.8rem; font-weight:600 }
-    .filter-hint { display:block; font-weight:400 }
-    .filters input,.filters select,.filters button {
+    .filters>.search-field,.filter-label {
+      color:var(--muted); font-size:.8rem; font-weight:600;
+    }
+    .filters input[type="search"],.filters button {
       width:100%; min-height:40px; margin-top:.25rem; padding:.5rem .65rem;
       border:1px solid var(--border); border-radius:7px; color:var(--text);
       background:var(--card); font:inherit;
     }
-    .filters select[multiple] { min-height:104px; padding:.25rem }
-    .filters select[multiple] option { padding:.3rem .4rem; border-radius:4px }
+    .multi-filter { position:relative; margin-top:.25rem }
+    .filters .multi-trigger {
+      display:flex; align-items:center; justify-content:space-between; gap:.5rem;
+      margin-top:0; text-align:left; cursor:pointer;
+    }
+    .multi-trigger[aria-expanded="true"] { border-color:var(--accent) }
+    .chevron { color:var(--muted); transition:transform .15s ease }
+    .multi-trigger[aria-expanded="true"] .chevron { transform:rotate(180deg) }
+    .multi-menu {
+      position:absolute; z-index:20; top:calc(100% + .3rem); left:0;
+      width:max(100%,230px); max-height:260px; padding:.35rem;
+      overflow-y:auto; border:1px solid var(--border); border-radius:8px;
+      background:var(--card); box-shadow:0 10px 28px rgba(12,35,64,.18);
+    }
+    .multi-menu[hidden] { display:none }
+    .multi-option {
+      display:flex; align-items:center; gap:.55rem; padding:.45rem .5rem;
+      border-radius:5px; color:var(--text); font-size:.86rem; font-weight:400;
+      cursor:pointer;
+    }
+    .multi-option:hover { background:var(--hover) }
+    .multi-option input { width:1rem; height:1rem; margin:0; accent-color:var(--accent) }
     .filters .reset {
       width:auto; color:#fff; border-color:var(--accent); background:var(--accent);
       cursor:pointer;
@@ -506,7 +550,56 @@ document.querySelectorAll("[data-table]").forEach((panel) => {
   const label = panel.dataset.itemLabel;
 
   const selectedValues = (control) =>
-    new Set(Array.from(control.selectedOptions, (option) => option.value));
+    new Set(
+      Array.from(
+        control.querySelectorAll('input[type="checkbox"]:checked'),
+        (input) => input.value,
+      ),
+    );
+
+  const setupMultiFilter = (control) => {
+    const trigger = control.querySelector('[data-role="multi-trigger"]');
+    const menu = control.querySelector('[data-role="multi-menu"]');
+    const text = control.querySelector('[data-role="multi-text"]');
+    const checkboxes = Array.from(control.querySelectorAll('input[type="checkbox"]'));
+
+    const updateText = () => {
+      const checked = checkboxes.filter((checkbox) => checkbox.checked);
+      if (!checked.length) text.textContent = control.dataset.allLabel;
+      else if (checked.length === 1) text.textContent = checked[0].value;
+      else text.textContent = `${checked.length} ${control.dataset.plural} selected`;
+    };
+    const close = () => {
+      menu.hidden = true;
+      trigger.setAttribute("aria-expanded", "false");
+    };
+    const clear = () => {
+      checkboxes.forEach((checkbox) => (checkbox.checked = false));
+      updateText();
+      close();
+    };
+
+    trigger.addEventListener("click", () => {
+      const opening = menu.hidden;
+      menu.hidden = !opening;
+      trigger.setAttribute("aria-expanded", String(opening));
+    });
+    control.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !menu.hidden) {
+        close();
+        trigger.focus();
+      }
+    });
+    document.addEventListener("click", (event) => {
+      if (!control.contains(event.target)) close();
+    });
+
+    updateText();
+    return { clear, updateText };
+  };
+
+  const boardDropdown = setupMultiFilter(board);
+  const listDropdown = setupMultiFilter(list);
 
   const applyFilters = () => {
     const query = search.value.trim().toLocaleLowerCase();
@@ -532,12 +625,18 @@ document.querySelectorAll("[data-table]").forEach((panel) => {
   };
 
   search.addEventListener("input", applyFilters);
-  board.addEventListener("change", applyFilters);
-  list.addEventListener("change", applyFilters);
+  board.addEventListener("change", () => {
+    boardDropdown.updateText();
+    applyFilters();
+  });
+  list.addEventListener("change", () => {
+    listDropdown.updateText();
+    applyFilters();
+  });
   reset.addEventListener("click", () => {
     search.value = "";
-    board.querySelectorAll("option").forEach((option) => (option.selected = false));
-    list.querySelectorAll("option").forEach((option) => (option.selected = false));
+    boardDropdown.clear();
+    listDropdown.clear();
     applyFilters();
     search.focus();
   });
